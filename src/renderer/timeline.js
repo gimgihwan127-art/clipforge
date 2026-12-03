@@ -1,5 +1,5 @@
 // Timeline panel: tracks, clips, ruler, playhead, drag / trim / razor / drop.
-import { S, emit, on, cmd, toast, getClip, getMedia, select, setTime, projectDuration } from './store.js';
+import { S, emit, on, cmd, toast, getClip, getMedia, select, setTime, projectDuration, addEffectUI } from './store.js';
 
 const $ = (s) => document.querySelector(s);
 const HEADER_H = 26;
@@ -16,7 +16,7 @@ function clipClass(c) {
   const m = getMedia(c.mediaId);
   const tr = S.project.tracks.find((t) => t.id === c.trackId);
   if (tr && tr.kind === 'audio') return 'audio';
-  return m && m.type === 'image' ? 'image' : m && m.type === 'audio' ? 'audio' : 'video';
+  return m && m.type === 'image' ? 'image' : m && m.type === 'audio' ? 'audio' : m && m.type === 'lottie' ? 'lottie' : 'video';
 }
 
 function niceStep(pps) {
@@ -338,7 +338,7 @@ async function onDrop(e) {
   const preset = dt.getData('application/x-cf-preset');
   if ((fxType || preset) && clipNode) {
     const clipId = clipNode.dataset.clip;
-    if (fxType) await cmd('addEffect', { clipId, type: fxType }).catch(() => {});
+    if (fxType) await addEffectUI(clipId, fxType).catch(() => {});
     else await cmd('applyPreset', { clipId, preset }).catch(() => {});
     select([clipId]);
     return;
@@ -357,7 +357,7 @@ async function onDrop(e) {
     const tr = trackId && S.project.tracks.find((t) => t.id === trackId);
     let target = trackId;
     if (tr && m.type === 'audio' && tr.kind !== 'audio') target = undefined;
-    if (tr && m.type === 'image' && tr.kind !== 'video') target = undefined;
+    if (tr && (m.type === 'image' || m.type === 'lottie') && tr.kind !== 'video') target = undefined;
     const clip = await cmd('addClip', { mediaId: id, trackId: target, start: time }).catch(() => null);
     if (clip) {
       time = clip.start + clip.duration;

@@ -6,6 +6,7 @@
   <title>ClipForge</title>
   <link rel="stylesheet" href="styles.css" />
   <script src="../shared/anim.js"></script>
+  <script src="vendor/lottie_light_canvas.min.js"></script>
 </head>
 <body>
   <header id="topbar">
@@ -48,6 +49,10 @@
         <div id="effectList" class="item-list"></div>
         <h4>애니메이션 프리셋</h4>
         <div id="presetList" class="item-list"></div>
+        <h4 class="ofx-head">OpenFX 플러그인
+          <span class="ofx-actions"><button id="btnOfxFolders" title="플러그인 폴더 관리">폴더</button><button id="btnOfxRescan" title="플러그인 다시 검색">⟳</button></span>
+        </h4>
+        <div id="ofxList" class="item-list"></div>
       </div>
       <div class="tab-body" data-tab-body="graphics">
         <div class="hint">재생 헤드 위치에 새 레이어를 추가합니다.</div>

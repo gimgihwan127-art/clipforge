@@ -127,7 +127,7 @@ const TOOLS = [
   },
   {
     name: 'import_media',
-    description: 'Import video / audio / image files (absolute paths on the user\'s computer) into the media bin. Returns media ids, durations and resolutions.',
+    description: 'Import video / audio / image files or Lottie animations (.json, used like a video clip with transparency) — absolute paths on the user\'s computer — into the media bin. Returns media ids, durations and resolutions.',
     inputSchema: { type: 'object', properties: { paths: { type: 'array', items: { type: 'string' }, description: 'Absolute file paths' } }, required: ['paths'] },
     cmd: 'importMedia',
   },
@@ -312,9 +312,36 @@ const TOOLS = [
   },
   {
     name: 'add_effect',
-    description: 'Add an effect to a clip: brightness, contrast, saturation, hue, blur, grayscale, sepia, invert, tint, dropShadow, glow, vignette, crop, chromaKey. Returns the effect (with id) — use update_effect / set_keyframes (property fx.<id>.<param>) to adjust or animate.',
-    inputSchema: { type: 'object', properties: { clipId: str(''), type: str('effect type'), params: { type: 'object', additionalProperties: true } }, required: ['clipId', 'type'] },
+    description:
+      "Add an effect to a clip. Built-in: brightness, contrast, saturation, hue, blur, grayscale, sepia, invert, tint, dropShadow, glow, vignette, crop, chromaKey. " +
+      "Colour grading LUT: type 'lut' with params {file: absolute path to a .cube file, intensity: 0-100}. " +
+      "OpenFX plugin (installed on the user's computer, e.g. from DaVinci/Natron/BorisFX/RE:Vision): type 'ofx' with plugin = id from list_plugins and params by plugin parameter name (video/image clips only). " +
+      'Returns the effect (with id) — use update_effect / set_keyframes (property fx.<id>.<param>) to adjust or animate numeric params.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        clipId: str(''),
+        type: str("effect type, 'lut' or 'ofx'"),
+        plugin: str("OpenFX plugin id (only for type 'ofx')"),
+        params: { type: 'object', additionalProperties: true },
+      },
+      required: ['clipId', 'type'],
+    },
     cmd: 'addEffect',
+  },
+  {
+    name: 'list_plugins',
+    description:
+      'List OpenFX image-effect plugins installed on this computer (searched in the standard OFX folders plus folders the user added), with their parameters (name, type, default, min/max, choice options). ' +
+      'Native After Effects / Premiere (.aex/.prm) plugins cannot be hosted; many vendors ship the same effects as OpenFX. Set rescan=true after installing new plugins.',
+    inputSchema: { type: 'object', properties: { rescan: { type: 'boolean', description: 'Search plugin folders again' } } },
+    cmd: 'listPlugins',
+  },
+  {
+    name: 'set_plugin_folders',
+    description: 'Replace the list of extra folders searched for OpenFX plugins (.ofx.bundle). Call list_plugins with rescan=true afterwards.',
+    inputSchema: { type: 'object', properties: { folders: { type: 'array', items: { type: 'string' }, description: 'Absolute folder paths' } }, required: ['folders'] },
+    cmd: 'setPluginFolders',
   },
   {
     name: 'update_effect',

@@ -7,6 +7,8 @@ const P = require('./project');
 const media = require('./media');
 const { Exporter } = require('./exporter');
 const { startServer, configDir } = require('./server');
+const { loadLut } = require('./lut');
+const ofx = require('./ofx');
 
 const isDev = !app.isPackaged;
 let win = null;
@@ -179,7 +181,26 @@ function installClaudeDesktop() {
 
 // ---------------------------------------------------------------- command dispatcher
 // Both the UI (via IPC) and Claude (via MCP -> HTTP) call this. Same commands, same undo stack.
-const READ_ONLY = new Set(['getProject', 'describeProject', 'getMediaInfo', 'exportStatus', 'renderFrame', 'getPlayhead', 'analyzeMedia', 'listCapabilities', 'integrationInfo']);
+const READ_ONLY = new Set(['getProject', 'describeProject', 'getMediaInfo', 'exportStatus', 'renderFrame', 'getPlayhead', 'analyzeMedia', 'listCapabilities', 'integrationInfo', 'listPlugins']);
+
+/** Validate / enrich effect arguments that need the file system or the plugin catalog. */
+async function prepareEffectArgs(name, args) {
+  if (name === 'addEffect' && args.type === 'ofx') {
+    if (!args.plugin) throw new Error('plugin 인자(OpenFX 플러그인 ID)가 필요합니다. list_plugins로 확인하세요');
+    await ofx.list();
+    return { ...args, ofx: ofx.findPlugin(args.plugin) };
+  }
+  const file = args.params && args.params.file;
+  if (file !== undefined && file !== '') {
+    const fx = name === 'updateEffect' ? (state.project.clips.find((c) => c.id === args.clipId)?.effects || []).find((e) => e.id === args.effectId) : null;
+    if (args.type === 'lut' || (fx && fx.type === 'lut')) {
+      const abs = path.resolve(String(file));
+      loadLut(abs); // throws with a readable message when the file is not a valid .cube
+      return { ...args, params: { ...args.params, file: abs } };
+    }
+  }
+  return args;
+}
 
 async function dispatch(name, args = {}, source = 'ui') {
   if (source === 'claude') {
@@ -190,6 +211,7 @@ async function dispatch(name, args = {}, source = 'ui') {
 
   if (P.MUTATIONS[name]) {
     if (name === 'replaceProject') throw new Error('지원하지 않는 명령');
+    if (name === 'addEffect' || name === 'updateEffect') args = await prepareEffectArgs(name, args);
     const before = JSON.stringify(state.project);
     try {
       const result = P.MUTATIONS[name](state.project, args);
@@ -221,8 +243,17 @@ async function dispatch(name, args = {}, source = 'ui') {
         blendModes: A.BLEND_MODES,
         easings: Object.keys(A.EASINGS),
         keyframeProperties: [...Object.keys(A.TRANSFORM_PROPS), 'volume', 'reveal (text only, 0-100)', 'fx.<effectId>.<param>'],
+        notes: {
+          lut: "add_effect type 'lut' with params.file = absolute path of a .cube file (3D or 1D), intensity 0-100",
+          ofx: "OpenFX plugins: list_plugins, then add_effect type 'ofx' with plugin = plugin id (video/image clips only). Numeric params can be keyframed as fx.<effectId>.<param>",
+          lottie: 'Lottie .json animations can be imported with import_media and used like video clips',
+        },
       };
     }
+    case 'listPlugins':
+      return ofx.list({ rescan: !!args.rescan });
+    case 'setPluginFolders':
+      return ofx.setUserDirs(args.folders);
     case 'newProject': {
       pushUndo('newProject');
       state.project = P.createProject(args);
@@ -262,6 +293,7 @@ async function dispatch(name, args = {}, source = 'ui') {
       return P.getMedia(state.project, args.mediaId);
     case 'analyzeMedia': {
       const file = mediaFile(args.mediaId);
+      if (P.getMedia(state.project, args.mediaId).type === 'lottie') throw new Error('Lottie 애니메이션은 오디오/장면 분석 대상이 아닙니다');
       const out = {};
       const what = args.analyses || ['silence', 'scenes', 'loudness'];
       if (what.includes('silence')) out.silences = await media.detectSilence(file, { thresholdDb: args.silenceThresholdDb ?? -35, minDuration: args.minSilence ?? 0.5 });
@@ -375,7 +407,7 @@ ipcMain.handle('dialog:import', async () => {
   const r = await dialog.showOpenDialog(win, {
     properties: ['openFile', 'multiSelections'],
     filters: [
-      { name: '미디어', extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] },
+      { name: '미디어', extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'json'] },
       { name: '모든 파일', extensions: ['*'] },
     ],
   });
@@ -390,6 +422,16 @@ ipcMain.handle('dialog:exportPath', async (_e, defName) => {
   return r.canceled ? null : r.filePath;
 });
 
+ipcMain.handle('dialog:openFile', async (_e, { title, filters } = {}) => {
+  const r = await dialog.showOpenDialog(win, { title, filters, properties: ['openFile'] });
+  return r.canceled ? null : r.filePaths[0];
+});
+ipcMain.handle('dialog:openFolder', async (_e, { title } = {}) => {
+  const r = await dialog.showOpenDialog(win, { title, properties: ['openDirectory'] });
+  return r.canceled ? null : r.filePaths[0];
+});
+ipcMain.handle('lut:load', (_e, file) => loadLut(file));
+ipcMain.handle('ofx:render', (_e, req) => ofx.render(req));
 ipcMain.handle('shell:showItem', (_e, p) => shell.showItemInFolder(p));
 ipcMain.handle('clipboard:write', (_e, text) => clipboard.writeText(text));
 
@@ -571,6 +613,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('window-all-closed', () => app.quit());
   app.on('will-quit', () => {
+    ofx.shutdown();
     try {
       const f = path.join(configDir(), 'server.json');
       const info = JSON.parse(fs.readFileSync(f, 'utf8'));

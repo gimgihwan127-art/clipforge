@@ -38,8 +38,35 @@ function run(args, { onStderr } = {}) {
 const IMAGE_EXT = ['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif'];
 const AUDIO_EXT = ['.mp3', '.wav', '.aac', '.m4a', '.flac', '.ogg', '.opus', '.wma'];
 
+/** Lottie (Bodymovin) JSON animation */
+function probeLottie(file) {
+  let j;
+  try {
+    j = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    throw new Error(`JSON을 읽을 수 없습니다: ${path.basename(file)} (${e.message})`);
+  }
+  if (!j || typeof j.fr !== 'number' || typeof j.op !== 'number' || !Array.isArray(j.layers) || !j.w || !j.h) {
+    throw new Error(`Lottie 애니메이션 파일이 아닙니다: ${path.basename(file)}`);
+  }
+  const frames = j.op - (j.ip || 0);
+  return {
+    path: file,
+    name: path.basename(file),
+    type: 'lottie',
+    duration: Math.max(1 / j.fr, frames / j.fr),
+    width: Math.round(j.w),
+    height: Math.round(j.h),
+    fps: j.fr,
+    hasAudio: false,
+    hasVideo: true,
+    lottie: { ip: j.ip || 0, op: j.op, fr: j.fr, name: j.nm || '' },
+  };
+}
+
 async function probe(file) {
   if (!fs.existsSync(file)) throw new Error(`파일이 없습니다: ${file}`);
+  if (path.extname(file).toLowerCase() === '.json') return probeLottie(file);
   const { stderr } = await run(['-hide_banner', '-i', file]);
   const ext = path.extname(file).toLowerCase();
   const durM = /Duration:\s*(\d+):(\d+):([\d.]+)/.exec(stderr);
@@ -84,7 +111,7 @@ function cacheKey(file) {
 }
 
 async function thumbnail(info) {
-  if (info.type === 'audio') return null;
+  if (info.type === 'audio' || info.type === 'lottie') return null;
   const out = path.join(cacheDir(), cacheKey(info.path) + '_thumb.jpg');
   if (fs.existsSync(out)) return out;
   const ss = info.type === 'video' ? Math.min(1, info.duration / 3) : 0;

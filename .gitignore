@@ -1,6 +1,8 @@
 node_modules/
 release/
 dist-mcp/
-vendor/
+/vendor/
 *.log
 dist-out/
+native/ofxhost/build/
+build-native/

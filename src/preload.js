@@ -14,6 +14,10 @@ contextBridge.exposeInMainWorld('cf', {
   decodeOpen: (key, opts) => ipcRenderer.invoke('decode:open', key, opts),
   decodeNext: (key) => ipcRenderer.invoke('decode:next', key),
   decodeClose: (key) => ipcRenderer.invoke('decode:close', key),
+  openFileDialog: (opts) => ipcRenderer.invoke('dialog:openFile', opts),
+  openFolderDialog: (opts) => ipcRenderer.invoke('dialog:openFolder', opts),
+  loadLut: (file) => ipcRenderer.invoke('lut:load', file),
+  ofxRender: (req) => ipcRenderer.invoke('ofx:render', req),
   on: (channel, fn) => {
     const allowed = ['project', 'activity', 'menu', 'renderer-request', 'export-status', 'export-cancel'];
     if (!allowed.includes(channel)) return;

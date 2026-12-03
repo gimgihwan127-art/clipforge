@@ -1,5 +1,6 @@
 // Compositor: draws one frame of the project on a 2D canvas.
 // Used for the live preview, for Claude's renderFrame and for export, so all three look identical.
+import { getLut, applyLut, LottieSource, preloadLuts, ofxExact } from './plugins.js';
 const A = window.CFAnim;
 
 export class MediaPool {
@@ -8,6 +9,7 @@ export class MediaPool {
     this.token = token;
     this.videos = new Map(); // key -> HTMLVideoElement
     this.images = new Map(); // mediaId -> HTMLImageElement
+    this.lotties = new Map(); // key -> LottieSource
     this.onUpdate = null;
   }
   url(mediaId) {
@@ -40,8 +42,21 @@ export class MediaPool {
     this.images.set(media.id, img);
     return img;
   }
+  lottie(key, media) {
+    let l = this.lotties.get(key);
+    if (l && l.media.id === media.id) return l;
+    l = new LottieSource(this.url(media.id), media);
+    this.lotties.set(key, l);
+    return l;
+  }
   /** Pause + forget elements for clips no longer present */
   gc(liveKeys) {
+    for (const [k, l] of this.lotties) {
+      if (!liveKeys.has(k)) {
+        if (l.anim) l.anim.destroy();
+        this.lotties.delete(k);
+      }
+    }
     for (const [k, v] of this.videos) {
       if (!liveKeys.has(k)) {
         v.pause();
@@ -200,7 +215,7 @@ function buildFilter(clip, lt, scale) {
   return parts.length ? parts.join(' ') : 'none';
 }
 
-const LAYER_FX = new Set(['chromaKey', 'tint', 'vignette']);
+const LAYER_FX = new Set(['chromaKey', 'tint', 'vignette', 'lut']);
 let scratch = null;
 
 function layerCanvas(w, h) {
@@ -215,7 +230,14 @@ function applyLayerEffects(lc, clip, lt) {
   for (const fx of clip.effects || []) {
     if (!fx.enabled || !LAYER_FX.has(fx.type)) continue;
     const v = (p) => fxVal(clip, fx, p, lt);
-    if (fx.type === 'chromaKey') {
+    if (fx.type === 'lut') {
+      const L = getLut(v('file'));
+      const amt = Math.max(0, Math.min(1, v('intensity') / 100));
+      if (!L || amt <= 0) continue;
+      const img = g.getImageData(0, 0, lc.width, lc.height);
+      applyLut(img.data, L, amt);
+      g.putImageData(img, 0, 0);
+    } else if (fx.type === 'chromaKey') {
       const img = g.getImageData(0, 0, lc.width, lc.height);
       const d = img.data;
       const [kr, kg, kb] = A.hexToRgb(v('color'));
@@ -308,7 +330,7 @@ export function drawClip(ctx, project, clip, t, source, scale = 1) {
     ctx.clip();
   }
 
-  const needsLayer = (clip.effects || []).some((f) => f.enabled && LAYER_FX.has(f.type));
+  const needsLayer = (clip.effects || []).some((f) => f.enabled && LAYER_FX.has(f.type) && (f.type !== 'lut' || f.params.file));
   const drawContent = (g) => {
     if (clip.type === 'media') g.drawImage(source, -w / 2, -h / 2, w, h);
     else if (clip.type === 'text') drawText(g, clip, lt);
@@ -389,19 +411,29 @@ export async function renderStill(project, t, pool, maxWidth = 1280) {
   const ctx = c.getContext('2d');
   const clips = visualClipsAt(project, t);
   const sources = new Map();
+  await preloadLuts(project);
   await Promise.all(
     clips.map(async (clip) => {
       const media = mediaOf(project, clip);
       if (!media) return;
+      let src = null;
       if (media.type === 'image') {
         const img = pool.image(media);
         await waitImage(img);
-        sources.set(clip.id, img);
+        src = img;
+      } else if (media.type === 'lottie') {
+        const l = pool.lottie('still:' + clip.id, media);
+        await l.ready;
+        src = l.at(sourceTime(clip, t));
       } else if (media.type === 'video') {
         const v = pool.video('still:' + clip.id, media);
         v.muted = true;
         await seekVideo(v, Math.min(sourceTime(clip, t), (media.duration || 1) - 0.01));
-        sources.set(clip.id, v);
+        src = v;
+      }
+      if (src) {
+        src = await ofxExact(project, clip, media, src, t - clip.start);
+        sources.set(clip.id, src);
       }
     })
   );

@@ -1,29 +1,30 @@
 {
   "name": "clipforge",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "ClipForge — Premiere 스타일 타임라인 + After Effects 스타일 모션그래픽을 통합한 영상 편집기, Claude MCP 연동",
   "main": "src/main/main.js",
   "scripts": {
     "build:mcp": "esbuild mcp/server.js --bundle --platform=node --target=node18 --format=cjs --outfile=dist-mcp/clipforge-mcp.js",
     "start": "npm run build:mcp && electron .",
     "ffmpeg": "node scripts/fetch-ffmpeg.js",
-    "dist": "npm run build:mcp && node scripts/fetch-ffmpeg.js && electron-builder",
-    "dist:win": "npm run build:mcp && node scripts/fetch-ffmpeg.js win32 x64 && electron-builder --win --x64",
-    "dist:mac": "npm run build:mcp && node scripts/fetch-ffmpeg.js && electron-builder --mac",
-    "dist:linux": "npm run build:mcp && node scripts/fetch-ffmpeg.js linux x64 && electron-builder --linux --x64"
+    "dist": "npm run build:mcp && npm run build:native && node scripts/fetch-ffmpeg.js && electron-builder",
+    "dist:win": "npm run build:mcp && npm run build:native && node scripts/fetch-ffmpeg.js win32 x64 && electron-builder --win --x64",
+    "dist:mac": "npm run build:mcp && npm run build:native && node scripts/fetch-ffmpeg.js && electron-builder --mac",
+    "dist:linux": "npm run build:mcp && npm run build:native && node scripts/fetch-ffmpeg.js linux x64 && electron-builder --linux --x64",
+    "build:native": "node scripts/build-native.js"
   },
   "keywords": [],
   "author": "ClipForge",
   "license": "MIT",
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "electron": "^45.6.0",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
-    "@modelcontextprotocol/sdk": "^1.32.2",
     "ffmpeg-static": "^5.3.0",
+    "node-gyp": "^12.4.0",
     "zod": "^4.6.7"
   },
-  "dependencies": {},
   "productName": "ClipForge",
   "build": {
     "appId": "app.clipforge.editor",
@@ -45,6 +46,13 @@
       {
         "from": "dist-mcp",
         "to": "mcp"
+      },
+      {
+        "from": "native/ofxhost/build/Release",
+        "to": "native",
+        "filter": [
+          "ofxhost.node"
+        ]
       }
     ],
     "fileAssociations": [

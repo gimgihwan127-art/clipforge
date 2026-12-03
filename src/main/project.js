@@ -389,14 +389,32 @@ function validateProperty(c, property) {
   if (m) {
     const fx = c.effects.find((e) => e.id === m[1]);
     if (!fx) fail(`이펙트를 찾을 수 없습니다: ${m[1]}`);
+    if (fx.type === 'ofx') {
+      if (!(m[2] in (fx.defaults || {}))) fail(`플러그인 '${fx.label}'에는 '${m[2]}' 파라미터가 없습니다. 사용 가능: ${Object.keys(fx.defaults || {}).join(', ')}`);
+      return;
+    }
     if (!(m[2] in EFFECTS[fx.type].params)) fail(`${fx.type}에는 '${m[2]}' 파라미터가 없습니다`);
     return;
   }
   fail(`키프레임 가능한 속성: ${Object.keys(TRANSFORM_PROPS).join(', ')}, volume, reveal(텍스트), fx.<effectId>.<param>`);
 }
 
-function addEffect(p, { clipId, type, params = {} }) {
+function addEffect(p, { clipId, type, params = {}, ofx }) {
   const c = getClip(p, clipId);
+  if (type === 'ofx') {
+    // `ofx` (plugin descriptor from the catalog) is filled in by the main process before this runs
+    if (!ofx) fail('OpenFX 플러그인 정보가 없습니다 (plugin 인자로 플러그인 ID를 지정하세요)');
+    if (c.type !== 'media') fail('OpenFX 플러그인은 비디오/이미지 클립에만 적용할 수 있습니다');
+    const defaults = {};
+    for (const pd of ofx.params) defaults[pd.name] = pd.default;
+    const fx = { id: uid('fx'), type: 'ofx', plugin: ofx.id, label: ofx.label, enabled: true, defaults, params: {} };
+    for (const [k, v] of Object.entries(params)) {
+      if (!(k in defaults)) fail(`플러그인 '${ofx.label}'에는 '${k}' 파라미터가 없습니다. 사용 가능: ${Object.keys(defaults).join(', ')}`);
+      fx.params[k] = v;
+    }
+    c.effects.push(fx);
+    return fx;
+  }
   const def = EFFECTS[type];
   if (!def) fail(`알 수 없는 이펙트: ${type}. 사용 가능: ${Object.keys(EFFECTS).join(', ')}`);
   const fx = { id: uid('fx'), type, enabled: true, params: {} };
@@ -409,6 +427,9 @@ function updateEffect(p, { clipId, effectId, params, enabled }) {
   const c = getClip(p, clipId);
   const fx = c.effects.find((e) => e.id === effectId);
   if (!fx) fail(`이펙트를 찾을 수 없습니다: ${effectId}`);
+  if (params && fx.type === 'ofx') {
+    for (const k of Object.keys(params)) if (!(k in (fx.defaults || {}))) fail(`플러그인 '${fx.label}'에는 '${k}' 파라미터가 없습니다. 사용 가능: ${Object.keys(fx.defaults || {}).join(', ')}`);
+  }
   if (params) Object.assign(fx.params, params);
   if (enabled !== undefined) fx.enabled = !!enabled;
   return fx;

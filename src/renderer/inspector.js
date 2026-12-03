@@ -1,5 +1,5 @@
 // Inspector ("Effect Controls"): transform, text, shape, effects, transitions, keyframes, project settings.
-import { S, emit, cmd, selectedClip, getMedia, setTime } from './store.js';
+import { S, emit, cmd, selectedClip, getMedia, setTime, addEffectUI } from './store.js';
 
 const A = window.CFAnim;
 const $ = (s) => document.querySelector(s);
@@ -220,28 +220,125 @@ function shapeInspector(clip) {
     plainRow('외곽선 색', col('strokeColor')), plainRow('외곽선 두께', n('strokeWidth', { min: 0 })));
 }
 
+const isBig = (v) => typeof v !== 'number' || !isFinite(v) || Math.abs(v) > 1e9;
+const toHex = (arr) => '#' + [0, 1, 2].map((i) => Math.round(Math.max(0, Math.min(1, Number(arr[i]) || 0)) * 255).toString(16).padStart(2, '0')).join('');
+const fromHex = (hex, alpha) => {
+  const [r, g, b] = A.hexToRgb(hex).map((v) => +(v / 255).toFixed(4));
+  return alpha === undefined ? [r, g, b] : [r, g, b, alpha];
+};
+
+/** Controls for one OpenFX plugin parameter */
+function ofxParamRows(clip, fx, pd) {
+  const name = pd.name;
+  const cur = () => (fx.params[name] !== undefined ? fx.params[name] : fx.defaults[name]);
+  const set = (v) => cmd('updateEffect', { clipId: clip.id, effectId: fx.id, params: { [name]: v } });
+  const label = pd.label || name;
+  const tip = (el) => { if (pd.hint) el.title = pd.hint; return el; };
+  switch (pd.type) {
+    case 'double':
+    case 'int': {
+      const lo = !isBig(pd.displayMin) ? pd.displayMin : !isBig(pd.min) ? pd.min : undefined;
+      const hi = !isBig(pd.displayMax) ? pd.displayMax : !isBig(pd.max) ? pd.max : undefined;
+      const step = pd.type === 'int' ? 1 : lo !== undefined && hi !== undefined ? Math.max(0.001, +((hi - lo) / 200).toPrecision(2)) : 0.01;
+      const rows = kfRow(clip, `fx.${fx.id}.${name}`, label, { min: isBig(pd.min) ? undefined : pd.min, max: isBig(pd.max) ? undefined : pd.max, step });
+      tip(rows[0]);
+      return rows;
+    }
+    case 'bool': {
+      const i = h('input', { type: 'checkbox' });
+      i.checked = !!Number(cur());
+      i.onchange = () => set(i.checked ? 1 : 0);
+      return [tip(plainRow(label, i))];
+    }
+    case 'choice': {
+      const sel = h('select', {}, ...(pd.options || []).map((o, k) => h('option', { value: k }, o)));
+      sel.value = String(Math.round(Number(cur()) || 0));
+      sel.onchange = () => set(Number(sel.value));
+      return [tip(plainRow(label, sel))];
+    }
+    case 'rgb':
+    case 'rgba': {
+      const v = [].concat(cur());
+      const i = h('input', { type: 'color', value: toHex(v) });
+      i.onchange = () => set(fromHex(i.value, pd.type === 'rgba' ? (v[3] ?? 1) : undefined));
+      return [tip(plainRow(label, i))];
+    }
+    case 'double2d':
+    case 'int2d':
+    case 'double3d':
+    case 'int3d': {
+      const v = [].concat(cur());
+      const n = pd.type.endsWith('3d') ? 3 : 2;
+      const step = pd.type.startsWith('int') ? 1 : 0.01;
+      const box = h('div', { style: 'display:flex;gap:4px' });
+      for (let k = 0; k < n; k++) {
+        box.append(numInput(v[k] ?? 0, { step, onCommit: (x) => { const nv = v.slice(0, n); nv[k] = x; set(nv); } }));
+      }
+      return [tip(plainRow(label, box))];
+    }
+    case 'string': {
+      const i = h('input', { type: 'text', value: cur() || '' });
+      i.addEventListener('keydown', (e) => e.stopPropagation());
+      i.onchange = () => set(i.value);
+      return [tip(plainRow(label, i))];
+    }
+    case 'group':
+      return [h('div', { class: 'hint', style: 'margin:8px 0 2px' }, label)];
+    default:
+      return [];
+  }
+}
+
+function lutFileRow(clip, fx) {
+  const file = fx.params.file || '';
+  const btn = h('button', {
+    onclick: async () => {
+      const f = await window.cf.openFileDialog({ title: 'LUT 파일 선택', filters: [{ name: 'LUT (.cube)', extensions: ['cube'] }] });
+      if (f) cmd('updateEffect', { clipId: clip.id, effectId: fx.id, params: { file: f } }).catch(() => {});
+    },
+  }, '찾아보기…');
+  const name = h('span', { title: file }, file ? file.split(/[\\/]/).pop() : '선택된 파일 없음');
+  return plainRow('LUT 파일', h('div', { class: 'fx-file' }, name, btn));
+}
+
 function effectsInspector(clip) {
   const blocks = clip.effects.map((fx) => {
-    const def = A.EFFECTS[fx.type];
     const en = h('input', { type: 'checkbox' });
     en.checked = fx.enabled;
     en.onchange = () => cmd('updateEffect', { clipId: clip.id, effectId: fx.id, enabled: en.checked });
     const rows = [];
-    for (const [p, pd] of Object.entries(def.params)) {
-      if (pd.type === 'color') {
-        const i = h('input', { type: 'color', value: fx.params[p] });
-        i.oninput = () => { fx.params[p] = i.value; emit('preview-dirty'); };
-        i.onchange = () => cmd('updateEffect', { clipId: clip.id, effectId: fx.id, params: { [p]: i.value } });
-        rows.push(h('div', { class: 'prow' }, h('span'), h('label', {}, pd.label), i, h('span')));
-      } else rows.push(...kfRow(clip, `fx.${fx.id}.${p}`, pd.label, pd));
+    let title;
+    if (fx.type === 'ofx') {
+      title = '⧉ ' + fx.label;
+      const plugin = S.ofx && S.ofx.plugins.find((p) => p.id === fx.plugin && !p.error);
+      if (!plugin) {
+        rows.push(h('div', { class: 'fx-warn' }, S.ofx ? `이 컴퓨터에서 플러그인(${fx.plugin})을 찾을 수 없어 적용되지 않습니다.` : '플러그인 목록을 불러오는 중…'));
+      } else {
+        for (const pd of plugin.params) if (pd.name in (fx.defaults || {}) || pd.type === 'group') rows.push(...ofxParamRows(clip, fx, pd));
+      }
+    } else {
+      const def = A.EFFECTS[fx.type];
+      title = 'fx ' + def.label;
+      for (const [p, pd] of Object.entries(def.params)) {
+        if (pd.type === 'file') rows.push(lutFileRow(clip, fx));
+        else if (pd.type === 'color') {
+          const i = h('input', { type: 'color', value: fx.params[p] });
+          i.oninput = () => { fx.params[p] = i.value; emit('preview-dirty'); };
+          i.onchange = () => cmd('updateEffect', { clipId: clip.id, effectId: fx.id, params: { [p]: i.value } });
+          rows.push(h('div', { class: 'prow' }, h('span'), h('label', {}, pd.label), i, h('span')));
+        } else rows.push(...kfRow(clip, `fx.${fx.id}.${p}`, pd.label, pd));
+      }
     }
     return h('div', { class: 'section' },
-      h('div', { class: 'sh fx-head' }, en, 'fx ' + def.label,
+      h('div', { class: 'sh fx-head' }, en, title,
         h('button', { class: 'x danger', title: '이펙트 삭제', onclick: () => cmd('removeEffect', { clipId: clip.id, effectId: fx.id }) }, '✕')),
       h('div', { class: 'sb' }, ...rows));
   });
-  const add = h('select', {}, h('option', { value: '' }, '+ 이펙트 추가…'), ...Object.entries(A.EFFECTS).map(([k, v]) => h('option', { value: k }, v.label)));
-  add.onchange = () => add.value && cmd('addEffect', { clipId: clip.id, type: add.value });
+  const plugins = clip.type === 'media' && S.ofx ? S.ofx.plugins.filter((p) => !p.error) : [];
+  const add = h('select', {}, h('option', { value: '' }, '+ 이펙트 추가…'),
+    ...Object.entries(A.EFFECTS).map(([k, v]) => h('option', { value: k }, v.label)),
+    plugins.length ? h('optgroup', { label: 'OpenFX 플러그인' }, ...plugins.map((p) => h('option', { value: 'ofx:' + p.id }, p.label))) : null);
+  add.onchange = () => add.value && addEffectUI(clip.id, add.value).catch(() => {}).finally(() => (add.value = ''));
   return [h('div', { style: 'margin:6px 0' }, add), ...blocks];
 }
 
@@ -250,7 +347,7 @@ function clipInspector(clip) {
   const track = S.project.tracks.find((t) => t.id === clip.trackId);
   const isAudioOnly = track.kind === 'audio' || (media && media.type === 'audio');
   const root = [];
-  const typeLabel = clip.type === 'text' ? '텍스트' : clip.type === 'shape' ? '도형' : media ? { video: '비디오', audio: '오디오', image: '이미지' }[media.type] : '';
+  const typeLabel = clip.type === 'text' ? '텍스트' : clip.type === 'shape' ? '도형' : media ? { video: '비디오', audio: '오디오', image: '이미지', lottie: 'Lottie' }[media.type] : '';
   const nameIn = h('input', { type: 'text', value: clip.name, style: 'flex:1' });
   nameIn.addEventListener('keydown', (e) => e.stopPropagation());
   nameIn.onchange = () => patch(clip, { name: nameIn.value });

@@ -80,6 +80,13 @@
         softness: { label: '부드러움', def: 10, min: 0, max: 100 },
       },
     },
+    lut: {
+      label: 'LUT (.cube)',
+      params: {
+        file: { label: 'LUT 파일', def: '', type: 'file' },
+        intensity: { label: '강도 (%)', def: 100, min: 0, max: 100 },
+      },
+    },
   };
 
   const BLEND_MODES = [
@@ -145,6 +152,7 @@
       if (fx) {
         const v = fx.params[m[2]];
         if (v !== undefined) return v;
+        if (fx.type === 'ofx') return fx.defaults ? fx.defaults[m[2]] : undefined;
         const def = EFFECTS[fx.type] && EFFECTS[fx.type].params[m[2]];
         return def ? def.def : undefined;
       }

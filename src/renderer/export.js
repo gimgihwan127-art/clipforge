@@ -1,5 +1,6 @@
 // Frame-accurate export: decode video clips sequentially via FFmpeg, composite each frame, pipe RGBA to the encoder.
 import { visualClipsAt, mediaOf, sourceTime, drawFrame, waitImage } from './compositor.js';
+import { preloadLuts, ofxExact } from './plugins.js';
 
 const cf = window.cf;
 
@@ -19,6 +20,7 @@ function decodeSize(project, clip, media) {
 export async function runExport(project, opts, pool, { onProgress, isCancelled }) {
   const { width: W, height: H, fps } = project.settings;
   const frames = Math.max(1, Math.round((opts.end - opts.start) * fps));
+  await preloadLuts(project);
   await cf.exportBegin(opts);
   const canvas = document.createElement('canvas');
   canvas.width = W;
@@ -46,6 +48,11 @@ export async function runExport(project, opts, pool, { onProgress, isCancelled }
           const img = pool.image(media);
           await waitImage(img);
           sources.set(clip.id, img);
+        } else if (media.type === 'lottie') {
+          const l = pool.lottie('x:' + clip.id, media);
+          await l.ready;
+          const c = l.at(sourceTime(clip, t));
+          if (c) sources.set(clip.id, c);
         } else if (media.type === 'video') {
           let d = decs.get(clip.id);
           if (!d) {
@@ -73,6 +80,10 @@ export async function runExport(project, opts, pool, { onProgress, isCancelled }
           }
           if (d.has) sources.set(clip.id, d.canvas);
         }
+      }
+      for (const clip of active) {
+        const src = sources.get(clip.id);
+        if (src) sources.set(clip.id, await ofxExact(project, clip, mediaOf(project, clip), src, t - clip.start));
       }
       drawFrame(ctx, project, t, (clip) => sources.get(clip.id), 1);
       const data = ctx.getImageData(0, 0, W, H).data;

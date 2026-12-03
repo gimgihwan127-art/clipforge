@@ -1,9 +1,10 @@
 // ClipForge renderer entry: preview engine, panels, dialogs, shortcuts and the bridge for Claude's requests.
-import { S, on, emit, cmd, toast, getClip, getMedia, select, setTime, projectDuration, selectedClip } from './store.js';
+import { S, on, emit, cmd, toast, getClip, getMedia, select, setTime, projectDuration, selectedClip, addEffectUI, loadPlugins } from './store.js';
 import { MediaPool, drawFrame, visualClipsAt, mediaOf, sourceTime, renderStill } from './compositor.js';
 import { initTimeline, renderTimeline, updatePlayhead, setZoom, zoomToFit } from './timeline.js';
 import { renderInspector } from './inspector.js';
 import { runExport } from './export.js';
+import { hooks as pluginHooks, ofxPreview, ofxForget } from './plugins.js';
 
 const A = window.CFAnim;
 const cf = window.cf;
@@ -45,22 +46,31 @@ function audibleClipsAt(t) {
 
 function elementFor(clip) {
   const m = mediaOf(S.project, clip);
-  if (!m || m.type === 'image') return null;
+  if (!m || m.type === 'image' || m.type === 'lottie') return null;
   const tr = S.project.tracks.find((x) => x.id === clip.trackId);
   return S.pool.video((tr.kind === 'audio' ? 'a:' : 'v:') + clip.id, m);
 }
 
-function getPreviewSource(clip, media) {
+function rawPreviewSource(clip, media) {
   if (media.type === 'image') {
     const img = S.pool.image(media);
     return img.complete && img.naturalWidth ? img : null;
   }
+  if (media.type === 'lottie') return S.pool.lottie('v:' + clip.id, media).at(sourceTime(clip, S.time));
   const v = elementFor(clip);
   if (!S.playing) {
     const want = Math.min(sourceTime(clip, S.time), (media.duration || 1) - 0.02);
     if (Math.abs(v.currentTime - want) > 0.5 / S.project.settings.fps && !v.seeking) v.currentTime = want;
   }
   return v.readyState >= 2 ? v : null;
+}
+
+function getPreviewSource(clip, media) {
+  const src = rawPreviewSource(clip, media);
+  if (!src || !clip.effects || !clip.effects.some((f) => f.type === 'ofx' && f.enabled)) return src;
+  const fps = S.project.settings.fps;
+  const srcKey = media.type === 'image' ? media.id : `${media.id}@${Math.round(sourceTime(clip, S.time) * fps)}`;
+  return ofxPreview(S.project, clip, media, src, S.time - clip.start, srcKey);
 }
 
 function syncPlayback() {
@@ -159,7 +169,7 @@ function renderMediaBin() {
     card.className = 'media-card';
     card.draggable = true;
     card.title = `${m.name}\n${m.path}\n더블클릭: 재생 헤드 위치에 추가`;
-    const icon = { video: '🎬', audio: '🎵', image: '🖼' }[m.type];
+    const icon = { video: '🎬', audio: '🎵', image: '🖼', lottie: '✨' }[m.type];
     const thumb = m.thumb ? `style="background-image:url('${S.pool.cacheUrl(m.thumb)}')"` : '';
     const sub = m.type === 'image' ? `${m.width}×${m.height}` : `${A.formatTime(m.duration, 30).slice(3, 8)}${m.width ? ` · ${m.width}×${m.height}` : ''}`;
     card.innerHTML = `<div class="thumb" ${thumb}>${m.thumb ? '' : icon}</div><div class="meta"><div class="nm">${icon} ${escapeHtml(m.name)}</div><div class="sub">${sub}</div></div><button class="del" title="프로젝트에서 제거">✕</button>`;
@@ -184,6 +194,76 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
+function renderPluginList() {
+  const list = $('#ofxList');
+  const o = S.ofx;
+  list.innerHTML = '';
+  if (!o) return;
+  if (!o.available) {
+    list.innerHTML = `<div class="ofx-note">이 빌드에는 OpenFX 호스트가 포함되어 있지 않습니다.${o.error ? `<br>${escapeHtml(o.error)}` : ''}</div>`;
+    return;
+  }
+  const ok = o.plugins.filter((p) => !p.error);
+  if (!ok.length) {
+    const dirs = [...o.dirs.defaults, ...o.dirs.user].map((d) => `<code>${escapeHtml(d)}</code>`).join('<br>');
+    list.innerHTML = `<div class="ofx-note">설치된 OpenFX 플러그인이 없습니다.<br>검색 위치:<br>${dirs}</div>`;
+  }
+  for (const p of ok.sort((a, b) => (a.group + a.label).localeCompare(b.group + b.label))) {
+    const it = document.createElement('div');
+    it.className = 'item';
+    it.draggable = true;
+    it.title = `${p.id} v${p.version}${p.description ? '\n' + p.description : ''}`;
+    it.innerHTML = `⧉&nbsp; ${escapeHtml(p.label)}${p.group ? `<span class="grp">${escapeHtml(p.group)}</span>` : ''}`;
+    it.addEventListener('dragstart', (e) => e.dataTransfer.setData('application/x-cf-effect', 'ofx:' + p.id));
+    it.addEventListener('click', () => {
+      const c = selectedClip();
+      if (!c) return toast('먼저 타임라인에서 클립을 선택하세요');
+      addEffectUI(c.id, 'ofx:' + p.id).catch(() => {});
+    });
+    list.appendChild(it);
+  }
+  const bad = [...o.plugins.filter((p) => p.error).map((p) => ({ name: p.label || p.id, error: p.error })), ...o.problems.map((b) => ({ name: b.bundle.split(/[\\/]/).pop(), error: b.error }))];
+  for (const b of bad) {
+    const it = document.createElement('div');
+    it.className = 'item bad';
+    it.title = b.error;
+    it.textContent = `⚠ ${b.name} — ${b.error}`;
+    list.appendChild(it);
+  }
+}
+
+async function openPluginFolders() {
+  const o = S.ofx || (await loadPlugins());
+  const user = [...(o.dirs.user || [])];
+  const back = document.createElement('div');
+  back.className = 'modal-bg';
+  const draw = () => {
+    back.innerHTML = `<div class="modal"><div class="mh">OpenFX 플러그인 폴더</div><div class="mb">
+      <div class="hint">아래 기본 폴더와 직접 추가한 폴더에서 <code>.ofx.bundle</code>을 찾습니다. 플러그인은 별도 프로세스에서 실행되므로 충돌해도 편집기는 꺼지지 않습니다.</div>
+      <h4>기본 폴더</h4>${o.dirs.defaults.map((d) => `<div class="folder-row"><code>${escapeHtml(d)}</code></div>`).join('')}
+      <h4>추가한 폴더</h4>${user.map((d, i) => `<div class="folder-row"><code>${escapeHtml(d)}</code><button data-rm="${i}">✕</button></div>`).join('') || '<div class="hint">없음</div>'}
+      </div><div class="mf"><button data-act="add">＋ 폴더 추가</button><button data-act="close" class="primary">저장 후 다시 검색</button></div></div>`;
+  };
+  draw();
+  back.addEventListener('click', async (e) => {
+    const t = e.target;
+    if (t.dataset.rm !== undefined) {
+      user.splice(+t.dataset.rm, 1);
+      draw();
+    } else if (t.dataset.act === 'add') {
+      const d = await cf.openFolderDialog({ title: 'OpenFX 플러그인 폴더 선택' });
+      if (d && !user.includes(d)) user.push(d);
+      draw();
+    } else if (t.dataset.act === 'close') {
+      back.remove();
+      await cmd('setPluginFolders', { folders: user });
+      $('#ofxList').innerHTML = '<div class="ofx-note">플러그인을 검색하는 중…</div>';
+      await loadPlugins(true);
+    } else if (t === back) back.remove();
+  });
+  $('#modalRoot').append(back);
+}
+
 function initLibraryPanels() {
   const fxList = $('#effectList');
   for (const [k, v] of Object.entries(A.EFFECTS)) {
@@ -195,10 +275,22 @@ function initLibraryPanels() {
     it.addEventListener('click', () => {
       const c = selectedClip();
       if (!c) return toast('먼저 타임라인에서 클립을 선택하세요');
-      cmd('addEffect', { clipId: c.id, type: k });
+      addEffectUI(c.id, k).catch(() => {});
     });
     fxList.appendChild(it);
   }
+  $('#btnOfxRescan').addEventListener('click', async () => {
+    $('#ofxList').innerHTML = '<div class="ofx-note">플러그인을 검색하는 중…</div>';
+    const r = await loadPlugins(true);
+    toast(`OpenFX 플러그인 ${r.plugins.filter((p) => !p.error).length}개를 찾았습니다`);
+  });
+  $('#btnOfxFolders').addEventListener('click', openPluginFolders);
+  on('plugins', () => {
+    renderPluginList();
+    renderInspector();
+    needsDraw = true;
+  });
+  loadPlugins(false);
   const prList = $('#presetList');
   for (const [k, v] of Object.entries(A.PRESETS)) {
     const it = document.createElement('div');
@@ -563,6 +655,8 @@ async function boot() {
   S.token = init.token;
   S.pool = new MediaPool(S.apiBase, S.token);
   S.pool.onUpdate = () => (needsDraw = true);
+  pluginHooks.onUpdate = () => (needsDraw = true);
+  pluginHooks.onError = (msg) => toast(msg, 'err');
 
   initTimeline();
   initLibraryPanels();
@@ -585,8 +679,9 @@ async function boot() {
     if (prevSettings !== JSON.stringify(s)) resizeCanvas();
     // garbage-collect media elements of deleted clips
     const keys = new Set();
-    for (const c of S.project.clips) keys.add('v:' + c.id).add('a:' + c.id).add('still:' + c.id);
+    for (const c of S.project.clips) keys.add('v:' + c.id).add('a:' + c.id).add('still:' + c.id).add('x:' + c.id);
     S.pool.gc(keys);
+    ofxForget(new Set(S.project.clips.map((c) => c.id)));
     renderMediaBin();
     renderTimeline();
     renderInspector();

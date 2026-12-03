@@ -14,6 +14,7 @@ export const S = {
   pool: null,
   apiBase: '',
   token: '',
+  ofx: null, // OpenFX catalog {available, plugins, dirs, problems}
 };
 
 const listeners = {};
@@ -72,4 +73,25 @@ export function select(ids, additive = false) {
     else S.selection.add(id);
   }
   emit('selection');
+}
+
+/** Add an effect from the UI. LUTs ask for a .cube file first; OpenFX plugins use type 'ofx:<pluginId>'. */
+export async function addEffectUI(clipId, type) {
+  if (type.startsWith('ofx:')) return cmd('addEffect', { clipId, type: 'ofx', plugin: type.slice(4) });
+  if (type === 'lut') {
+    const file = await window.cf.openFileDialog({ title: 'LUT 파일 선택', filters: [{ name: 'LUT (.cube)', extensions: ['cube'] }] });
+    if (!file) return null;
+    return cmd('addEffect', { clipId, type, params: { file } });
+  }
+  return cmd('addEffect', { clipId, type });
+}
+
+export async function loadPlugins(rescan = false) {
+  try {
+    S.ofx = await cmd('listPlugins', { rescan }, { quiet: true });
+  } catch (e) {
+    S.ofx = { available: false, plugins: [], problems: [], error: e.message, dirs: { defaults: [], user: [] } };
+  }
+  emit('plugins');
+  return S.ofx;
 }
