@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:*; media-src 'self' blob: http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' http://127.0.0.1:*" />
+  <title>ClipForge</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="../shared/anim.js"></script>
+</head>
+<body>
+  <header id="topbar">
+    <div class="brand"><span class="logo">◆</span> ClipForge</div>
+    <div class="tb-group">
+      <button data-action="new" title="새 프로젝트 (Ctrl+N)">새로 만들기</button>
+      <button data-action="open" title="열기 (Ctrl+O)">열기</button>
+      <button data-action="save" title="저장 (Ctrl+S)">저장</button>
+    </div>
+    <div class="tb-group">
+      <button data-action="import" title="미디어 가져오기 (Ctrl+I)">＋ 가져오기</button>
+    </div>
+    <div class="tb-group">
+      <button data-action="undo" id="btnUndo" title="실행 취소 (Ctrl+Z)">↶</button>
+      <button data-action="redo" id="btnRedo" title="다시 실행 (Ctrl+Y)">↷</button>
+    </div>
+    <div class="spacer"></div>
+    <div id="projectName" class="project-name"></div>
+    <div class="spacer"></div>
+    <button id="claudeStatus" class="claude-pill" data-action="claude" title="Claude 연결 설정"><span class="dot"></span><span class="label">Claude 대기 중</span></button>
+    <button data-action="export" class="primary">내보내기</button>
+  </header>
+
+  <main id="workspace">
+    <!-- Left: project / effects -->
+    <section class="panel" id="leftPanel">
+      <nav class="tabs" data-tabs="left">
+        <button class="active" data-tab="media">프로젝트</button>
+        <button data-tab="effects">이펙트</button>
+        <button data-tab="graphics">텍스트·도형</button>
+      </nav>
+      <div class="tab-body active" data-tab-body="media">
+        <div id="mediaDrop" class="media-bin">
+          <div class="empty-hint">파일을 여기로 끌어다 놓거나<br /><b>＋ 가져오기</b>를 누르세요</div>
+        </div>
+      </div>
+      <div class="tab-body" data-tab-body="effects">
+        <div class="hint">클립을 선택하고 클릭하거나, 타임라인의 클립으로 끌어다 놓으세요.</div>
+        <h4>비디오 이펙트</h4>
+        <div id="effectList" class="item-list"></div>
+        <h4>애니메이션 프리셋</h4>
+        <div id="presetList" class="item-list"></div>
+      </div>
+      <div class="tab-body" data-tab-body="graphics">
+        <div class="hint">재생 헤드 위치에 새 레이어를 추가합니다.</div>
+        <div class="item-list">
+          <div class="item" data-add="title">T&nbsp; 제목 텍스트</div>
+          <div class="item" data-add="subtitle">T&nbsp; 자막 (하단)</div>
+          <div class="item" data-add="lowerthird">T&nbsp; 로어서드 (이름표)</div>
+          <div class="item" data-add="rect">▭&nbsp; 사각형</div>
+          <div class="item" data-add="ellipse">◯&nbsp; 원</div>
+          <div class="item" data-add="solid">■&nbsp; 단색 배경</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Center: program monitor -->
+    <section class="panel" id="monitor">
+      <div class="panel-title">프로그램 모니터 <span id="seqInfo" class="muted"></span></div>
+      <div id="viewer"><canvas id="preview"></canvas></div>
+      <div id="transport">
+        <span id="tcCurrent" class="tc">00:00:00:00</span>
+        <div class="tp-buttons">
+          <button data-action="toStart" title="처음으로 (Home)">⏮</button>
+          <button data-action="prevFrame" title="이전 프레임 (←)">◀︎</button>
+          <button data-action="play" id="btnPlay" class="play" title="재생/정지 (Space)">▶</button>
+          <button data-action="nextFrame" title="다음 프레임 (→)">▶︎</button>
+          <button data-action="toEnd" title="끝으로 (End)">⏭</button>
+        </div>
+        <span class="tc-right">
+          <select id="previewQuality" title="미리보기 해상도">
+            <option value="1">전체 해상도</option>
+            <option value="0.5" selected>1/2</option>
+            <option value="0.25">1/4</option>
+          </select>
+          <span id="tcDuration" class="tc muted">00:00:00:00</span>
+        </span>
+      </div>
+    </section>
+
+    <!-- Right: inspector / Claude activity -->
+    <section class="panel" id="rightPanel">
+      <nav class="tabs" data-tabs="right">
+        <button class="active" data-tab="inspector">이펙트 컨트롤</button>
+        <button data-tab="activity">Claude 활동</button>
+      </nav>
+      <div class="tab-body active" data-tab-body="inspector"><div id="inspector"></div></div>
+      <div class="tab-body" data-tab-body="activity">
+        <div class="hint">Claude가 MCP로 실행한 편집 명령이 여기에 표시됩니다. 모든 작업은 Ctrl+Z로 되돌릴 수 있습니다.</div>
+        <div id="activityLog"></div>
+      </div>
+    </section>
+
+    <!-- Bottom: timeline -->
+    <section class="panel" id="timelinePanel">
+      <div id="tlToolbar">
+        <div class="tools">
+          <button data-tool="select" class="active" title="선택 도구 (V)">⬉ 선택</button>
+          <button data-tool="razor" title="자르기 도구 (C)">✂ 자르기</button>
+          <button data-action="split" title="재생 헤드에서 자르기 (Ctrl+K)">재생헤드에서 분할</button>
+          <button data-action="snap" id="btnSnap" class="active" title="스냅 (S)">🧲 스냅</button>
+        </div>
+        <div class="spacer"></div>
+        <button data-action="addVideoTrack">+ 비디오 트랙</button>
+        <button data-action="addAudioTrack">+ 오디오 트랙</button>
+        <label class="zoom">줌 <input type="range" id="zoom" min="4" max="400" value="60" /></label>
+      </div>
+      <div id="timeline">
+        <div id="tlHeaders"><div class="ruler-spacer"></div><div id="trackHeaders"></div></div>
+        <div id="tlScroll">
+          <div id="tlInner">
+            <div id="ruler"></div>
+            <div id="lanes"></div>
+            <div id="playhead"><div class="ph-head"></div></div>
+            <div id="snapLine"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="modalRoot"></div>
+  <div id="toasts"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
