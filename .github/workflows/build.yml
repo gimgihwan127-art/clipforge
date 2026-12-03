@@ -1,12 +1,19 @@
 name: Build installers
 
+# Every push to main builds Windows / macOS / Linux installers and publishes them
+# to the GitHub Release "v<version>" (version taken from package.json).
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths-ignore: ['**.md']
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -33,17 +40,35 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ClipForge-${{ matrix.os }}
+          if-no-files-found: error
           path: |
             release/*.exe
             release/*.dmg
             release/*.AppImage
             release/*.deb
-      - name: Attach to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: ver
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
         with:
-          files: |
-            release/*.exe
-            release/*.dmg
-            release/*.AppImage
-            release/*.deb
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: ClipForge ${{ steps.ver.outputs.version }}
+          make_latest: true
+          body: |
+            ## 다운로드
+            - **Windows**: `ClipForge-Setup-${{ steps.ver.outputs.version }}.exe`
+            - **macOS (Apple Silicon)**: `ClipForge-${{ steps.ver.outputs.version }}-arm64.dmg`
+            - **Linux**: `.AppImage` 또는 `.deb`
+
+            설치 후 상단 **Claude** 버튼으로 Claude Desktop / Claude Code와 연결하세요. 자세한 사용법은 README를 참고하세요.
+          files: dist/*

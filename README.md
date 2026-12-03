@@ -77,7 +77,7 @@ npm run dist:mac     # macOS dmg (macOS에서 실행)
 npm run dist:linux   # Linux AppImage + deb
 ```
 
-`v*` 태그를 푸시하면 GitHub Actions(`.github/workflows/build.yml`)가 세 운영체제용 설치 파일을 빌드해서 Release에 올립니다.
+`main` 브랜치에 push하면 GitHub Actions(`.github/workflows/build.yml`)가 세 운영체제용 설치 파일을 빌드해서 `v<package.json 버전>` Release에 올립니다. 새 버전을 내려면 `package.json`의 `version`을 올리세요.
 
 ## 구조
 
