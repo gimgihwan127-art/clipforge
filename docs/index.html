@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClipForge 다운로드</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* VOICE occasion: a product download page, confident and practical
+   IDEA the editing suite itself: the hero is the editor window with tracks, clips, keyframes and a playhead
+   PICTURE a drawn editor (program monitor + timeline) with Claude's command bubble cutting clips live
+   COLOUR white ground, a full-width cobalt band, clip colours (blue/green/violet/amber) as working colours, Claude orange as the accent
+   TYPE Noto Sans KR 900 for titles + Noto Sans KR text, Space Grotesk for numbers and file names
+   LAYOUT laptop: title and download buttons across the top of the band, editor picture full width beneath; phone: title, picture, buttons */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c0e13);--ink:light-dark(#11131a,#eef0f6);--soft:light-dark(#5a6070,#a3a9b8);--line:light-dark(#e3e6ee,#252a36);--panel:light-dark(#f4f6fb,#151924);--band:light-dark(#1d3fd8,#14268a);--accent:#e0703f;--v:#3d7bff;--a:#20a070;--t:#9b5de5;--s:#f2a33a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip;word-break:keep-all;overflow-wrap:anywhere}
+a{color:inherit}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.hero{background:var(--band);color:#fff;padding-bottom:0}
+.top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:clamp(24px,3vw,40px)}
+.logo{display:flex;align-items:center;gap:10px;font:700 20px "Space Grotesk",sans-serif;text-decoration:none}
+.logo svg{width:30px;height:30px}
+.top nav{display:flex;gap:18px;flex-wrap:wrap;font-size:15px}
+.top nav a{text-decoration:none;opacity:.85}
+.top nav a:hover{opacity:1;text-decoration:underline}
+.head{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:end}
+h1{font-weight:900;font-size:clamp(32px,4.6vw,52px);line-height:1.12;letter-spacing:-.02em;margin:0;text-wrap:balance}
+.lede{font-size:17px;margin:14px 0 0;max-width:36em;opacity:.92}
+.dl{display:grid;gap:10px}
+.btn{display:flex;align-items:center;gap:14px;min-height:56px;padding:10px 18px;border-radius:12px;text-decoration:none;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.28);color:#fff;transition:background .15s}
+.btn:hover{background:rgba(255,255,255,.22)}
+.btn:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.btn.main{background:#fff;color:#11131a;border-color:#fff}
+.btn.main:hover{background:#e9edff}
+.btn svg{width:26px;height:26px;flex:none}
+.btn b{display:block;font-size:16px;line-height:1.25}
+.btn small{display:block;font:500 13px "Space Grotesk",sans-serif;opacity:.75;overflow-wrap:anywhere}
+.btn .go{margin-left:auto;font:700 14px "Space Grotesk",sans-serif;white-space:nowrap}
+.alt{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:10px}
+.note{font-size:13px;opacity:.8;margin:2px 0 0}
+.fig{position:relative;height:clamp(360px,42vw,520px);margin-top:clamp(28px,4vw,48px)}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.ph{transition:none}
+@media (prefers-reduced-motion:no-preference){.ph{animation:play 9s linear infinite}}
+@keyframes play{from{transform:translateX(0)}to{transform:translateX(var(--run))}}
+h2{font-weight:900;font-size:clamp(26px,3vw,36px);line-height:1.15;letter-spacing:-.02em;margin:0 0 8px;text-wrap:balance}
+.sub{color:var(--soft);margin:0 0 28px;max-width:44em}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px}
+.card h3{margin:10px 0 10px;font-size:19px}
+.card ul{margin:0;padding-left:1.1em;color:var(--soft)}
+.card li{margin:4px 0}
+.chip{display:inline-block;width:38px;height:10px;border-radius:5px}
+.claude{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:start}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:16px}
+.steps li{display:grid;grid-template-columns:36px minmax(0,1fr);gap:12px}
+.steps .n{width:36px;height:36px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font:700 16px "Space Grotesk",sans-serif}
+.steps b{display:block}
+.steps span{color:var(--soft)}
+.ask{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;padding:18px 20px}
+.ask p{margin:0 0 12px;font-size:17px}
+.ask .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+button{font:500 15px "Noto Sans KR",sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.tools{margin-top:16px;color:var(--soft);font-size:14px}
+code{font:500 13.5px "Space Grotesk",monospace;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:1px 6px;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:14px;color:var(--soft);font-weight:500}
+td.f{font-family:"Space Grotesk",sans-serif;white-space:nowrap}
+td.r{text-align:right;font-family:"Space Grotesk",sans-serif;white-space:nowrap}
+td a{font-weight:700;color:var(--band)}
+:root[data-theme=dark] td a{color:#8fa6ff}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) td a{color:#8fa6ff}}
+footer{border-top:1px solid var(--line);color:var(--soft);font-size:14px}
+footer .wrap{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}.claude{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){.top nav{display:none}.hero .wrap{display:flex;flex-direction:column}.head{display:contents}.top{order:0}.intro{order:1}.fig{order:2;margin-top:24px}.dl{order:3;margin-top:24px;padding-bottom:28px}.hero{padding-bottom:0}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:8px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--soft);text-align:left}}
+</style>
+</head>
+<body>
+<header class="band hero">
+  <div class="wrap">
+    <div class="top">
+      <a class="logo" href="https://github.com/gimgihwan127-art/clipforge"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#fff"/><path d="M12 9v14l11-7z" fill="#1d3fd8"/></svg>ClipForge</a>
+      <nav><a href="#features">기능</a><a href="#claude">Claude 연결</a><a href="#install">설치 방법</a><a href="https://github.com/gimgihwan127-art/clipforge">GitHub</a></nav>
+    </div>
+    <div class="head">
+      <div class="intro">
+        <h1>컷 편집과 모션그래픽을 한 프로그램에서, Claude와 함께</h1>
+        <p class="lede">ClipForge는 프리미어 프로 같은 타임라인 편집과 애프터 이펙트 같은 키프레임·이펙트를 합친 무료 데스크톱 영상 편집기입니다. 직접 편집할 수도 있고, Claude에게 말로 맡길 수도 있습니다.</p>
+      </div>
+      <div class="dl">
+        <a class="btn main" id="mainBtn" href="https://github.com/gimgihwan127-art/clipforge/releases/download/v1.0.0/ClipForge-Setup-1.0.0.exe">
+          <svg viewBox="0 0 24 24" id="mainIcon"></svg>
+          <span><b id="mainLabel">Windows용 다운로드</b><small id="mainMeta">v1.0.0 · ClipForge-Setup-1.0.0.exe · 144MB</small></span>
+          <span class="go">받기</span>
+        </a>
+        <div class="alt" id="alts"></div>
+        <p class="note">무료 · FFmpeg 포함 · 설치 후 바로 사용</p>
+      </div>
+    </div>
+    <div class="fig" id="fig" role="img" aria-label="ClipForge 편집 화면: 프로그램 모니터와 비디오·텍스트·오디오 트랙, 키프레임, 재생 헤드, Claude가 무음 구간을 자르고 자막을 넣는 장면"><svg id="art"></svg></div>
+  </div>
+</header>
+
+<section class="band" id="features">
+  <div class="wrap">
+    <h2>편집 프로그램 두 개를 오갈 필요가 없습니다</h2>
+    <p class="sub">컷 편집, 자막과 모션, 내보내기까지 한 타임라인에서 끝납니다. 미리보기와 내보낸 결과물은 같은 엔진으로 만들어져서 화면에 보이는 그대로 나옵니다.</p>
+    <div class="cols">
+      <div class="card"><span class="chip" style="background:var(--v)"></span><h3>타임라인 편집</h3><ul><li>여러 비디오·오디오 트랙에서 드래그로 이동·트리밍</li><li>자르기 도구, 재생 헤드에서 분할, 리플 삭제, 스냅</li><li>속도 조절, 오디오 분리, 마커</li><li>버튼 한 번으로 무음 구간 자동 제거</li></ul></div>
+      <div class="card"><span class="chip" style="background:var(--t)"></span><h3>모션그래픽</h3><ul><li>위치·크기·회전·불투명도·볼륨 키프레임과 이징</li><li>텍스트 레이어 (외곽선, 배경 상자, 타자기 효과), 도형 레이어</li><li>블러·색 보정·글로우·크로마 키 등 이펙트 14종, 블렌드 모드 16종</li><li>트랜지션 7종, 애니메이션 프리셋 13종</li></ul></div>
+      <div class="card"><span class="chip" style="background:var(--accent)"></span><h3>Claude가 직접 편집</h3><ul><li>MCP 서버가 내장되어 있어 Claude Desktop과 Claude Code에서 바로 연결</li><li>편집 도구 32개: 불러오기부터 자막, 키프레임, 내보내기까지</li><li>Claude가 편집한 프레임을 이미지로 확인하며 작업</li><li>Claude의 모든 작업은 Ctrl+Z로 되돌릴 수 있음</li></ul></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="claude" style="background:var(--panel)">
+  <div class="wrap claude">
+    <div>
+      <h2>Claude 연결은 버튼 한 번이면 됩니다</h2>
+      <p class="sub">Claude가 한 편집도 화면에 바로 나타나고, 오른쪽 "Claude 활동" 탭에 기록이 남습니다.</p>
+      <ol class="steps">
+        <li><span class="n">1</span><div><b>ClipForge를 실행하고 상단의 Claude 버튼을 누릅니다</b><span>연결 설정 창이 열립니다.</span></div></li>
+        <li><span class="n">2</span><div><b>"Claude Desktop에 자동 등록"을 누릅니다</b><span>그다음 Claude Desktop을 완전히 종료했다가 다시 실행하세요. Claude Code를 쓴다면 창에 나온 <code>claude mcp add clipforge …</code> 명령을 터미널에 붙여넣으면 됩니다.</span></div></li>
+        <li><span class="n">3</span><div><b>Claude에게 편집을 요청합니다</b><span>ClipForge가 꺼져 있으면 Claude가 자동으로 실행합니다.</span></div></li>
+      </ol>
+    </div>
+    <div>
+      <div class="ask">
+        <p id="prompt">ClipForge에서 D:/촬영/인터뷰.mp4를 불러와서 무음 구간을 잘라내고, 처음 3초에 '인터뷰 하이라이트' 제목을 타자기 효과로 넣고, music.mp3를 볼륨 30%로 깔고 끝에 페이드 아웃한 다음 바탕화면에 내보내줘</p>
+        <div class="row"><button id="copy" type="button">요청 문장 복사</button><span id="copied" class="note" aria-live="polite"></span></div>
+      </div>
+      <p class="tools">Claude가 쓰는 도구 예시: <code>import_media</code> <code>analyze_media</code> <code>remove_ranges</code> <code>add_text</code> <code>add_subtitles</code> <code>set_keyframes</code> <code>add_effect</code> <code>render_frame</code> <code>export_video</code></p>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="install">
+  <div class="wrap">
+    <h2>운영체제에 맞는 파일을 받으세요</h2>
+    <p class="sub">코드 서명이 안 된 무료 앱이라 처음 실행할 때 보안 경고가 뜰 수 있습니다. 아래 방법대로 열면 됩니다.</p>
+    <div class="scroll">
+      <table class="stack">
+        <thead><tr><th>운영체제</th><th>파일</th><th>크기</th><th>처음 실행할 때</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="sub" style="margin-top:20px">미리보기는 H.264·VP9·AV1 영상에서 가장 안정적입니다. ProRes처럼 미리보기가 안 되는 코덱도 내보내기는 정상적으로 됩니다. 결과물은 MP4, WebM, MOV로 저장할 수 있습니다.</p>
+  </div>
+</section>
+
+<footer class="band">
+  <div class="wrap"><span>ClipForge v1.0.0 · MIT 라이선스</span><a href="https://github.com/gimgihwan127-art/clipforge">소스 코드와 모든 릴리스 보기 (GitHub)</a></div>
+</footer>
+
+<script>
+{
+const R = 'https://github.com/gimgihwan127-art/clipforge/releases/download/v1.0.0/';
+const icons = {
+  win: '<path fill="currentColor" d="M3 5.5l7.5-1v7H3zm8.5-1.2L21 3v8.5h-9.5zM3 12.5h7.5v7L3 18.5zm8.5 0H21V21l-9.5-1.3z"/>',
+  mac: '<path fill="currentColor" d="M16.4 12.6c0-2.5 2-3.6 2.1-3.7-1.2-1.7-3-1.9-3.6-1.9-1.5-.2-3 .9-3.8.9s-2-.9-3.3-.9C6.1 7 4.5 8 3.6 9.6c-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8s2 .8 3.3.8c1.4 0 2.2-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9-.1 0-2.8-1.1-2.8-4.4zM14 5.2c.7-.8 1.2-2 1-3.2-1 .1-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3 1.1.1 2.2-.5 2.9-1.3z"/>',
+  lin: '<path fill="currentColor" d="M12 2c-2.2 0-3.5 1.8-3.5 4.2 0 1.5.4 2.4-.6 4C6.6 12.3 5 14.4 5 17c0 .9.3 1.5.8 2-.6.4-.9 1-.5 1.6.6.9 2.4.4 3.4 1 .9.5 2.2.5 3.3.4 1.1.1 2.4.1 3.3-.4 1-.6 2.8-.1 3.4-1 .4-.6.1-1.2-.5-1.6.5-.5.8-1.1.8-2 0-2.6-1.6-4.7-2.9-6.8-1-1.6-.6-2.5-.6-4C15.5 3.8 14.2 2 12 2z"/>'
+};
+const files = [
+  { os: 'win', name: 'Windows 10 / 11', short: 'Windows', label: 'Windows용 다운로드', file: 'ClipForge-Setup-1.0.0.exe', size: '144MB', tip: 'SmartScreen 경고가 뜨면 "추가 정보" → "실행"을 누르세요.' },
+  { os: 'mac', name: 'macOS (Apple Silicon)', short: 'macOS', label: 'Mac용 다운로드', file: 'ClipForge-1.0.0-arm64.dmg', size: '140MB', tip: 'M1 이상 맥 전용입니다. 응용 프로그램 폴더로 옮긴 뒤 앱을 우클릭 → "열기"를 누르세요.' },
+  { os: 'lin', name: 'Linux (AppImage)', short: 'Linux AppImage', label: 'Linux용 다운로드', file: 'ClipForge-1.0.0-x86_64.AppImage', size: '156MB', tip: '실행 권한을 준 뒤 실행하세요: chmod +x ClipForge-1.0.0-x86_64.AppImage' },
+  { os: 'lin', name: 'Linux (Debian/Ubuntu)', short: 'Linux .deb', label: '.deb 다운로드', file: 'ClipForge-1.0.0-amd64.deb', size: '126MB', tip: '설치: sudo apt install ./ClipForge-1.0.0-amd64.deb' }
+];
+const ua = navigator.userAgent;
+const mine = /Mac/.test(ua) && !/iPhone|iPad/.test(ua) ? 'mac' : /Linux/.test(ua) && !/Android/.test(ua) ? 'lin' : 'win';
+const main = files.find(f => f.os === mine);
+const mainBtn = document.getElementById('mainBtn');
+mainBtn.href = R + main.file;
+document.getElementById('mainIcon').innerHTML = icons[main.os];
+document.getElementById('mainLabel').textContent = main.label;
+document.getElementById('mainMeta').textContent = 'v1.0.0 · ' + main.file + ' · ' + main.size;
+document.getElementById('alts').innerHTML = files.filter(f => f !== main).map(f =>
+  `<a class="btn" href="${R + f.file}"><svg viewBox="0 0 24 24">${icons[f.os]}</svg><span><b>${f.short}</b><small>${f.size}</small></span></a>`).join('');
+document.getElementById('rows').innerHTML = files.map(f =>
+  `<tr><td data-l="운영체제">${f.name}</td><td class="f" data-l="파일"><a href="${R + f.file}">${f.file}</a></td><td class="r" data-l="크기">${f.size}</td><td data-l="처음 실행할 때">${f.tip}</td></tr>`).join('');
+
+const copyBtn = document.getElementById('copy');
+copyBtn.addEventListener('click', async () => {
+  const out = document.getElementById('copied');
+  try { await navigator.clipboard.writeText(document.getElementById('prompt').textContent); out.textContent = '복사했습니다'; }
+  catch (e) { out.textContent = '복사하지 못했습니다. 문장을 직접 선택해 복사하세요.'; }
+});
+
+// Hero picture: the editor window drawn at real size
+const s = document.getElementById('art');
+const draw = () => {
+  const W = s.clientWidth, H = s.clientHeight;
+  if (!W || !H) return;
+  const narrow = W < 560;
+  const x0 = 0, y0 = 0, w = W, h = H + 10;
+  const mon = { x: x0 + 16, y: y0 + 44, w: narrow ? w - 32 : w * 0.56, h: narrow ? H * 0.36 : H * 0.42 };
+  mon.w = Math.min(mon.w, (mon.h) * 16 / 9 * 1.0);
+  const tlY = mon.y + mon.h + 22, hdr = narrow ? 40 : 64, tx = x0 + 16 + hdr, tw = w - 32 - hdr;
+  const rows = [['V3', 'text'], ['V2', 'shape'], ['V1', 'video'], ['A1', 'audio']];
+  const rh = Math.max(24, Math.min(40, (h - tlY - 34) / rows.length - 6));
+  const col = { video: '#3d7bff', audio: '#20a070', text: '#9b5de5', shape: '#f2a33a' };
+  const clips = {
+    V3: [[0.04, 0.2, '제목: 인터뷰 하이라이트'], [0.44, 0.16, '자막 1'], [0.61, 0.18, '자막 2']],
+    V2: [[0.24, 0.14, '로고'], [0.74, 0.12, '']],
+    V1: [[0, 0.26, 'interview.mp4'], [0.265, 0.2, 'interview.mp4'], [0.47, 0.18, 'broll.mp4'], [0.655, 0.26, 'interview.mp4']],
+    A1: [[0, 0.92, 'music.mp3']]
+  };
+  let g = '';
+  g += `<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb36b"/><stop offset="1" stop-color="#e0703f"/></linearGradient><linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b4fd6"/><stop offset="1" stop-color="#0e1f6b"/></linearGradient><clipPath id="mc"><rect x="${mon.x}" y="${mon.y}" width="${mon.w}" height="${mon.h}" rx="6"/></clipPath><clipPath id="tc"><rect x="${tx}" y="${tlY}" width="${tw}" height="${h}"/></clipPath></defs>`;
+  g += `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" rx="16" fill="#12151d"/>`;
+  g += `<rect x="${x0}" y="${y0}" width="${w}" height="32" rx="16" fill="#1a1e29"/><rect x="${x0}" y="${y0 + 16}" width="${w}" height="16" fill="#1a1e29"/>`;
+  g += [0, 1, 2].map(i => `<circle cx="${x0 + 20 + i * 16}" cy="${y0 + 16}" r="5" fill="${['#ff5f57', '#febc2e', '#28c840'][i]}"/>`).join('');
+  g += `<text x="${x0 + w / 2}" y="${y0 + 21}" fill="#8a91a3" font-size="13" text-anchor="middle" font-family="Space Grotesk">ClipForge — 인터뷰 하이라이트</text>`;
+  // monitor scene
+  const mx = mon.x, my = mon.y, mw = mon.w, mh = mon.h;
+  g += `<g clip-path="url(#mc)"><rect x="${mx}" y="${my}" width="${mw}" height="${mh}" fill="url(#sky)"/>`;
+  g += `<circle cx="${mx + mw * 0.68}" cy="${my + mh * 0.5}" r="${mh * 0.2}" fill="#fff3d6" opacity=".95"/>`;
+  g += `<path d="M${mx} ${my + mh * 0.62} Q ${mx + mw * 0.25} ${my + mh * 0.4} ${mx + mw * 0.5} ${my + mh * 0.6} T ${mx + mw} ${my + mh * 0.55} V ${my + mh} H ${mx} Z" fill="#7a3b5c"/>`;
+  g += `<rect x="${mx}" y="${my + mh * 0.7}" width="${mw}" height="${mh * 0.3}" fill="url(#sea)"/>`;
+  for (let i = 0; i < 5; i++) g += `<rect x="${mx + mw * (0.5 + i * 0.05)}" y="${my + mh * (0.74 + i * 0.045)}" width="${mw * (0.22 - i * 0.03)}" height="2" fill="#fff3d6" opacity="${0.7 - i * 0.12}"/>`;
+  const fs = Math.max(13, Math.min(22, mw / 22));
+  g += `<rect x="${mx + mw / 2 - fs * 6}" y="${my + mh * 0.82 - fs}" width="${fs * 12}" height="${fs * 1.7}" rx="6" fill="#000" opacity=".55"/>`;
+  g += `<text x="${mx + mw / 2}" y="${my + mh * 0.82 + fs * 0.2}" fill="#fff" font-size="${fs}" font-weight="700" text-anchor="middle" font-family="Noto Sans KR">인터뷰 하이라이트</text></g>`;
+  // inspector beside monitor (laptop only)
+  if (!narrow) {
+    const ix = mx + mw + 18, iw = w - (ix - x0) - 16;
+    if (iw > 150) {
+      g += `<rect x="${ix}" y="${my}" width="${iw}" height="${mh}" rx="8" fill="#191d28"/>`;
+      g += `<text x="${ix + 14}" y="${my + 24}" fill="#cfd3de" font-size="13" font-weight="700" font-family="Noto Sans KR">이펙트 컨트롤</text>`;
+      const props = [['위치 Y', '380', true], ['크기', '112%', true], ['불투명도', '100%', false], ['표시', '64%', true]];
+      const ph = Math.min(30, (mh - 44) / props.length);
+      props.forEach((p, i) => {
+        const yy = my + 44 + i * ph;
+        if (yy + ph > my + mh - 128) return;
+        g += `<text x="${ix + 14}" y="${yy + 14}" fill="${p[2] ? '#7aa2ff' : '#6b7285'}" font-size="13" font-family="Noto Sans KR">⏱</text>`;
+        g += `<text x="${ix + 34}" y="${yy + 14}" fill="#aeb4c3" font-size="13" font-family="Noto Sans KR">${p[0]}</text>`;
+        g += `<text x="${ix + iw - 14}" y="${yy + 14}" fill="#e8ebf2" font-size="13" text-anchor="end" font-family="Space Grotesk">${p[1]}</text>`;
+      });
+    }
+  }
+  // timeline
+  g += `<rect x="${x0 + 16}" y="${tlY - 4}" width="${w - 32}" height="1" fill="#2a2f3d"/>`;
+  rows.forEach(([id], i) => {
+    const y = tlY + 8 + i * (rh + 6);
+    g += `<text x="${x0 + 22}" y="${y + rh / 2 + 5}" fill="${id[0] === 'A' ? '#6ccf9c' : '#7fa6f0'}" font-size="14" font-weight="700" font-family="Space Grotesk">${id}</text>`;
+    g += `<rect x="${tx}" y="${y}" width="${tw}" height="${rh}" rx="4" fill="#181c26"/>`;
+  });
+  g += `<g clip-path="url(#tc)">`;
+  rows.forEach(([id, kind], i) => {
+    const y = tlY + 8 + i * (rh + 6);
+    for (const [a, len, label] of clips[id]) {
+      const cx = tx + a * tw, cw = len * tw - 3;
+      g += `<rect x="${cx}" y="${y + 2}" width="${cw}" height="${rh - 4}" rx="4" fill="${col[kind]}"/>`;
+      g += `<rect x="${cx}" y="${y + 2}" width="${cw}" height="3" rx="1.5" fill="#fff" opacity=".25"/>`;
+      if (kind === 'audio') {
+        let p = '';
+        for (let k = 0; k < cw; k += 4) { const amp = (Math.sin(k * 0.13) * 0.5 + Math.sin(k * 0.031) * 0.5) * 0.5 + 0.5; p += `M${cx + k} ${y + rh / 2 - amp * rh * 0.3}V${y + rh / 2 + amp * rh * 0.3}`; }
+        g += `<path d="${p}" stroke="#c9f5df" stroke-width="2" opacity=".7"/>`;
+      }
+      if (label && cw > label.length * 7 + 14) g += `<text x="${cx + 8}" y="${y + rh / 2 + 5}" fill="#fff" font-size="13" font-weight="500" font-family="Noto Sans KR">${label}</text>`;
+      if (kind === 'text' && cw > 40) [0.15, 0.55].forEach(k => g += `<rect x="${cx + cw * k}" y="${y + rh - 9}" width="7" height="7" fill="#ffd54a" transform="rotate(45 ${cx + cw * k + 3.5} ${y + rh - 5.5})"/>`);
+    }
+  });
+  // cut marks where silence was removed
+  [0.262, 0.652].forEach(k => { const cx = tx + k * tw; g += `<path d="M${cx} ${tlY + 4}v${4 * (rh + 6) + 4}" stroke="#e0703f" stroke-width="2" stroke-dasharray="4 4"/>`; });
+  g += `</g>`;
+  const run = tw * 0.9;
+  g += `<g class="ph" style="--run:${run}px"><rect x="${tx + tw * 0.05}" y="${tlY}" width="2" height="${4 * (rh + 6) + 10}" fill="#ff4d4d"/><path d="M${tx + tw * 0.05 - 6} ${tlY - 2}h14l-7 9z" fill="#ff4d4d"/></g>`;
+  // Claude bubble
+  const bw = Math.min(narrow ? w - 40 : 330, w - 40), bx = x0 + w - bw - 20, by = narrow ? my + 10 : my + mh - 118;
+  const lines = narrow ? ['무음 구간 자르고 제목 자막 넣어줘'] : ['무음 구간 잘라내고', '처음에 제목 자막 넣어줘'];
+  const bh = 40 + lines.length * 20 + 26;
+  g += `<g><rect x="${bx + 4}" y="${by + 6}" width="${bw}" height="${bh}" rx="14" fill="#000" opacity=".25"/>`;
+  g += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="14" fill="#fff"/>`;
+  g += `<circle cx="${bx + 22}" cy="${by + 22}" r="10" fill="#e0703f"/><path d="M${bx + 22} ${by + 15}l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#fff"/>`;
+  g += `<text x="${bx + 40}" y="${by + 27}" fill="#11131a" font-size="13" font-weight="700" font-family="Noto Sans KR">Claude에게 요청</text>`;
+  lines.forEach((l, i) => g += `<text x="${bx + 16}" y="${by + 54 + i * 20}" fill="#2a2f3d" font-size="14" font-family="Noto Sans KR">${l}</text>`);
+  g += `<text x="${bx + 16}" y="${by + bh - 14}" fill="#20a070" font-size="13" font-weight="700" font-family="Noto Sans KR">✓ 무음 2곳 제거 · 제목 자막 추가 완료</text></g>`;
+  s.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  s.innerHTML = g;
+};
+const ro = new ResizeObserver(draw);
+ro.observe(s);
+}
+</script>
+</body>
+</html>
