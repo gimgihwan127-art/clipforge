@@ -8,24 +8,26 @@ Claude가 한 작업은 화면에 바로 나타나고, 사용자가 한 작업�
 
 | 영역 | 기능 |
 |---|---|
-| 편집 (프리미어 스타일) | 멀티 트랙 비디오/오디오 타임라인, 드래그 이동·트리밍, 자르기 도구(C), 재생 헤드에서 분할(Ctrl+K), 리플 삭제, 스냅, 마커, 속도 조절, 오디오 분리, 트랙 숨김/음소거/잠금, 썸네일·파형 표시 |
-| 모션 (애프터 이펙트 스타일) | 위치/크기/회전/불투명도/볼륨/이펙트 파라미터 **키프레임** + 이징(easeIn/Out, backOut, hold), 텍스트 레이어(외곽선·배경·자간·타자기 효과), 도형 레이어, 블렌드 모드 16종 |
-| 이펙트 | 밝기, 대비, 채도, 색조, 가우시안 블러, 흑백, 세피아, 반전, 틴트, 그림자, 글로우, 비네팅, 자르기(Crop), **크로마 키**, **LUT(.cube)** |
+| 편집 (프리미어 스타일) | 멀티 트랙 비디오/오디오 타임라인, 드래그 이동·트리밍, 자르기 도구(C), **리플·롤·슬립·슬라이드 도구**, 재생 헤드에서 분할(Ctrl+K), 리플 삭제, **인/아웃 점과 리프트·추출**, **JKL 셔틀**, **복사/붙여넣기와 속성 붙여넣기**, **클립 사용/해제**, 스냅, 색상·메모가 있는 마커, 속도 조절, **프레임 고정·역재생·시간 리매핑**, 오디오 분리, 트랙 숨김/음소거/잠금, 썸네일·파형 표시 |
+| 모션 (애프터 이펙트 스타일) | 위치/크기/회전/불투명도/**기준점**/볼륨/팬/이펙트 파라미터 **키프레임** + 이징 14종과 **cubic-bezier 곡선**, **익스프레션**(`wiggle`, `loopOut`, `time` 등), **마스크**(사각형·타원·패스, 페더·반전·더하기/빼기/교차, 키프레임), **트랙 매트**(알파/루마, 반전), **부모 연결과 널 오브젝트**, **조정 레이어**, 텍스트 레이어(외곽선·배경·자간·타자기 효과)와 **글자별 텍스트 애니메이터** 7종, 도형 레이어(사각형·원·**다각형·별**, **그라디언트 채우기**), 단색 레이어, 블렌드 모드 16종 |
+| 이펙트 | **Lumetri 색보정**(노출·대비·하이라이트·섀도·화이트·블랙·색온도·색조·활기·채도), **레벨**, 밝기, 대비, 채도, 색조, 가우시안 블러, **샤픈**, 흑백, 세피아, 반전, 틴트, **채우기**, 그림자, 글로우, 비네팅, **노이즈**, **포스터라이즈**, **모자이크**, **RGB 분리**, **웨이브 워프**, **미러**, **그라디언트 램프**, 자르기(Crop), **크로마 키**, **LUT(.cube)** |
 | 플러그인·외부 소스 | **OpenFX 플러그인** 호스트, **LUT** 색보정, **Lottie**(.json) 애니메이션 가져오기 ([아래 설명](#플러그인-lut-lottie)) |
 | 트랜지션·프리셋 | 페이드, 슬라이드(4방향), 줌, 와이프 / 켄 번즈, 팝 인, 슬라이드 인, 회전 등장, 흔들기, 타자기 |
 | 분석 | FFmpeg으로 무음 구간 감지(**무음 자동 제거**), 장면 전환 감지, 음량 측정 |
-| 내보내기 | MP4 (H.264/AAC), WebM (VP9), MOV. 프레임 단위로 정확하게 렌더링하며 미리보기와 결과물이 똑같습니다 |
-| Claude 연동 | MCP 도구 34개. Claude가 `render_frame`으로 편집 결과를 **이미지로 직접 확인**할 수 있습니다 |
+| 오디오 | 볼륨·**팬** 키프레임, **저음/고음 EQ**, **노멀라이즈**(최대 피크 맞춤) |
+| 자막 | **SRT/VTT 자막 가져오기**, 텍스트 트랙을 **SRT/VTT로 내보내기** |
+| 내보내기 | MP4 (H.264/AAC), WebM (VP9), MOV, **GIF**, **MP3·WAV**(오디오만), **PNG·JPG 프레임**. 전체/선택 범위/**인·아웃 구간**. 프레임 단위로 정확하게 렌더링하며 미리보기와 결과물이 똑같습니다 |
+| Claude 연동 | MCP 도구 45개. Claude가 `render_frame`으로 편집 결과를 **이미지로 직접 확인**할 수 있습니다 |
 
 ## 설치
 
 [Releases](https://github.com/gimgihwan127-art/clipforge/releases)에서 운영체제에 맞는 설치 파일을 받으세요. FFmpeg이 함께 들어 있으므로 따로 설치할 필요가 없습니다.
 
-- **Windows**: `ClipForge-Setup-1.1.0.exe`
+- **Windows**: `ClipForge-Setup-1.2.0.exe`
   - 코드 서명이 안 된 앱이라 SmartScreen 경고가 뜨면 "추가 정보 → 실행"을 누르세요.
-- **macOS**: `ClipForge-1.1.0-arm64.dmg` (Apple Silicon M1 이상)
+- **macOS**: `ClipForge-1.2.0-arm64.dmg` (Apple Silicon M1 이상)
   - 처음 실행할 때는 앱을 우클릭한 뒤 "열기"를 누르세요.
-- **Linux**: `ClipForge-1.1.0-x86_64.AppImage` 또는 `.deb`
+- **Linux**: `ClipForge-1.2.0-x86_64.AppImage` 또는 `.deb`
 
 ## Claude 연결
 
@@ -53,7 +55,7 @@ ClipForge가 꺼져 있으면 MCP 서버가 자동으로 앱을 실행합니다.
 ```
 
 ### MCP 도구 목록
-`get_project`, `list_capabilities`, `new_project`, `set_project_settings`, `import_media`, `analyze_media`, `add_clip`, `add_text`, `add_subtitles`, `add_shape`, `update_clip`, `split_clip`, `delete_clips`, `remove_ranges`, `duplicate_clip`, `detach_audio`, `set_keyframes`, `add_effect`, `update_effect`, `remove_effect`, `list_plugins`, `set_plugin_folders`, `apply_preset`, `manage_tracks`, `add_marker`, `render_frame`, `seek`, `undo`, `redo`, `save_project`, `open_project`, `export_video`, `export_status`, `cancel_export`
+`get_project`, `list_capabilities`, `new_project`, `set_project_settings`, `import_media`, `analyze_media`, `add_clip`, `add_text`, `add_subtitles`, `add_shape`, `update_clip`, `split_clip`, `delete_clips`, `remove_ranges`, `duplicate_clip`, `detach_audio`, `set_keyframes`, `add_effect`, `update_effect`, `remove_effect`, `list_plugins`, `set_plugin_folders`, `apply_preset`, `manage_tracks`, `add_marker`, `update_marker`, `trim_edit`, `set_in_out`, `lift_extract`, `time_remap`, `set_expression`, `manage_mask`, `add_layer`, `paste_attributes`, `subtitles_file`, `normalize_audio`, `render_frame`, `seek`, `undo`, `redo`, `save_project`, `open_project`, `export_video`, `export_status`, `cancel_export`
 
 ## 플러그인, LUT, Lottie
 
@@ -82,8 +84,14 @@ ClipForge가 꺼져 있으면 MCP 서버가 자동으로 앱을 실행합니다.
 | Ctrl+Z / Ctrl+Y | 실행 취소 / 다시 실행 | M | 마커 추가 |
 | Ctrl+휠, + / − | 타임라인 줌 | \ | 전체 보기 |
 | Ctrl+S / Ctrl+I / Ctrl+M | 저장 / 가져오기 / 내보내기 | S | 스냅 켜기/끄기 |
+| J / K / L | 역방향 / 정지 / 정방향 셔틀 (누를수록 빠르게) | B / N / Y / U | 리플 / 롤 / 슬립 / 슬라이드 도구 |
+| I / O | 인 점 / 아웃 점 (Alt+X 지우기) | ; / ' | 인·아웃 구간 리프트 / 추출 |
+| Ctrl+C / Ctrl+V | 클립 복사 / 재생 헤드에 붙여넣기 | Ctrl+Alt+V | 속성 붙여넣기 |
+| Shift+E | 클립 사용/해제 | Alt+드래그 (리플 도구) | 모든 트랙에 리플 |
 
-이펙트 컨트롤에서 속성 이름을 좌우로 드래그하면 값이 바뀝니다. ⏱ 스톱워치를 켜면 그 속성에 키프레임이 생깁니다.
+이펙트 컨트롤에서 속성 이름을 좌우로 드래그하면 값이 바뀝니다. ⏱ 스톱워치를 켜면 그 속성에 키프레임이 생기고, `=` 버튼으로 익스프레션(예: `wiggle(2, 20)`, `value + time*45`, `loopOut("pingpong")`)을 넣을 수 있습니다.
+
+**알아둘 점**: 시간 리매핑·역재생·프레임 고정 구간은 소리가 나지 않습니다. 부모 연결은 위치·회전·크기를 따라가며(불투명도는 제외), 모션 블러·3D 레이어/카메라·중첩 시퀀스는 아직 지원하지 않습니다.
 
 ## 개발 / 빌드
 

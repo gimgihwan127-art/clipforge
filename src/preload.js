@@ -4,7 +4,7 @@ contextBridge.exposeInMainWorld('cf', {
   init: () => ipcRenderer.invoke('init'),
   cmd: (name, args) => ipcRenderer.invoke('cmd', name, args),
   importDialog: () => ipcRenderer.invoke('dialog:import'),
-  exportPathDialog: (name) => ipcRenderer.invoke('dialog:exportPath', name),
+  exportPathDialog: (name, kind) => ipcRenderer.invoke('dialog:exportPath', name, kind),
   showItem: (p) => ipcRenderer.invoke('shell:showItem', p),
   copy: (t) => ipcRenderer.invoke('clipboard:write', t),
   pathForFile: (file) => (webUtils && webUtils.getPathForFile ? webUtils.getPathForFile(file) : file.path),

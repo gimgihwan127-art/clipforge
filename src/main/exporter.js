@@ -30,7 +30,8 @@ function volumeExpr(clip) {
 function audioClips(project, range) {
   const tracks = Object.fromEntries(project.tracks.map((t) => [t.id, t]));
   return project.clips.filter((c) => {
-    if (c.type !== 'media') return false;
+    if (c.type !== 'media' || c.disabled) return false;
+    if (c.keyframes && c.keyframes.timeRemap && c.keyframes.timeRemap.length) return false;
     const m = project.media.find((m) => m.id === c.mediaId);
     if (!m || !m.hasAudio) return false;
     const t = tracks[c.trackId];
@@ -41,18 +42,33 @@ function audioClips(project, range) {
   });
 }
 
+const AUDIO_ONLY = ['mp3', 'wav', 'm4a'];
+function formatOf(opts) {
+  return (opts.format || path.extname(opts.path).slice(1) || 'mp4').toLowerCase();
+}
+
 function buildArgs(project, opts) {
   const { width, height, fps } = project.settings;
   const range = { start: opts.start, end: opts.end };
   const total = range.end - range.start;
-  const args = ['-hide_banner', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${width}x${height}`, '-r', String(fps), '-i', 'pipe:0'];
+  const fmt = formatOf(opts);
+  const audioOnly = AUDIO_ONLY.includes(fmt);
+  if (fmt === 'gif') {
+    const gfps = Math.min(fps, opts.gifFps || 15);
+    const gw = Math.min(width, opts.gifWidth || 720);
+    return ['-hide_banner', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${width}x${height}`, '-r', String(fps), '-i', 'pipe:0',
+      '-filter_complex', `[0:v]fps=${gfps},scale=${gw}:-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=sierra2_4a`,
+      '-loop', '0', '-t', total.toFixed(4), opts.path];
+  }
+  const args = audioOnly ? ['-hide_banner', '-y'] : ['-hide_banner', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${width}x${height}`, '-r', String(fps), '-i', 'pipe:0'];
+  const base = audioOnly ? 0 : 1;
   const clips = audioClips(project, range);
   const filters = [];
   const labels = [];
   clips.forEach((c, i) => {
     const m = project.media.find((m) => m.id === c.mediaId);
     args.push('-i', m.path);
-    const idx = i + 1;
+    const idx = i + base;
     // part of clip inside the export range
     const visStart = Math.max(c.start, range.start);
     const visEnd = Math.min(c.start + c.duration, range.end);
@@ -70,6 +86,14 @@ function buildArgs(project, opts) {
       ? { ...c, keyframes: { volume: c.keyframes.volume.map((k) => ({ ...k, t: k.t - skip })) } }
       : c;
     chain.push(volumeExpr(vClip));
+    if (c.audio && c.audio.bass) chain.push(`bass=g=${Number(c.audio.bass).toFixed(2)}:f=150`);
+    if (c.audio && c.audio.treble) chain.push(`treble=g=${Number(c.audio.treble).toFixed(2)}:f=4000`);
+    const pan = (c.pan || 0) / 100;
+    if (pan) {
+      // constant-power-ish balance like Premiere's panner
+      const l = Math.min(1, 1 - pan).toFixed(4), r = Math.min(1, 1 + pan).toFixed(4);
+      chain.push(`pan=stereo|c0=${l}*c0|c1=${r}*c1`);
+    }
     const len = visEnd - visStart;
     if (c.transitionIn && c.transitionIn.type === 'fade' && skip < c.transitionIn.duration) {
       chain.push(`afade=t=in:st=0:d=${Math.max(0.01, c.transitionIn.duration - skip).toFixed(4)}`);
@@ -87,16 +111,27 @@ function buildArgs(project, opts) {
     filters.push(`${labels.join('')}amix=inputs=${labels.length}:normalize=0:dropout_transition=0,apad=whole_dur=${total.toFixed(4)},atrim=end=${total.toFixed(4)}[aout]`);
   } else {
     args.push('-f', 'lavfi', '-t', total.toFixed(4), '-i', 'anullsrc=r=48000:cl=stereo');
-    filters.push(`[1:a]anull[aout]`);
+    filters.push(`[${base}:a]anull[aout]`);
   }
-  args.push('-filter_complex', filters.join(';'), '-map', '0:v', '-map', '[aout]');
-  const fmt = (opts.format || path.extname(opts.path).slice(1) || 'mp4').toLowerCase();
+  args.push('-filter_complex', filters.join(';'));
+  if (!audioOnly) args.push('-map', '0:v');
+  args.push('-map', '[aout]');
+  if (fmt === 'mp3') {
+    args.push('-c:a', 'libmp3lame', '-b:a', '256k', '-t', total.toFixed(4), opts.path);
+    return args;
+  }
+  if (fmt === 'wav') {
+    args.push('-c:a', 'pcm_s16le', '-t', total.toFixed(4), opts.path);
+    return args;
+  }
+  if (fmt === 'm4a') {
+    args.push('-c:a', 'aac', '-b:a', '256k', '-t', total.toFixed(4), opts.path);
+    return args;
+  }
   if (fmt === 'webm') {
     args.push('-c:v', 'libvpx-vp9', '-crf', String(opts.crf ?? 32), '-b:v', '0', '-pix_fmt', 'yuv420p', '-c:a', 'libopus', '-b:a', '160k');
   } else if (fmt === 'mov' && opts.codec === 'prores') {
     args.push('-c:v', 'prores_ks', '-profile:v', '3', '-c:a', 'pcm_s16le');
-  } else if (fmt === 'gif') {
-    return null;
   } else {
     args.push('-c:v', 'libx264', '-preset', opts.preset || 'medium', '-crf', String(opts.crf ?? 18), '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart');
   }
@@ -116,7 +151,7 @@ class Exporter {
 
   start() {
     const args = buildArgs(this.project, this.opts);
-    if (!args) throw new Error('지원하지 않는 형식입니다 (mp4, mov, webm 지원)');
+    if (!args) throw new Error('지원하지 않는 형식입니다');
     fs.mkdirSync(path.dirname(this.opts.path), { recursive: true });
     this.proc = spawn(ffmpegPath(), args, { windowsHide: true });
     this.proc.stderr.on('data', (d) => {
@@ -159,4 +194,4 @@ class Exporter {
   }
 }
 
-module.exports = { Exporter, buildArgs };
+module.exports = { Exporter, buildArgs, AUDIO_ONLY, formatOf };

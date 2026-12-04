@@ -242,13 +242,66 @@ async function dispatch(name, args = {}, source = 'ui') {
         transitions: A.TRANSITIONS,
         blendModes: A.BLEND_MODES,
         easings: Object.keys(A.EASINGS),
-        keyframeProperties: [...Object.keys(A.TRANSFORM_PROPS), 'volume', 'reveal (text only, 0-100)', 'fx.<effectId>.<param>'],
+        keyframeProperties: [...Object.keys(A.TRANSFORM_PROPS), 'volume', 'pan (-100..100)', 'reveal (text only, 0-100)', 'textAnim (text animator progress 0-100)', 'timeRemap (video/Lottie: source seconds)', 'fx.<effectId>.<param>', 'mask.<maskId>.<x|y|width|height|feather|opacity|expansion|rotation>'],
+        customEasing: 'cubic-bezier(x1,y1,x2,y2)',
+        textAnimators: A.TEXT_ANIMATORS,
+        trackMattes: A.MATTES,
+        shapeKinds: ['rect', 'ellipse', 'polygon', 'star', 'solid'],
+        layerKinds: ['null', 'adjustment'],
+        exportFormats: ['mp4', 'webm', 'mov', 'gif', 'mp3', 'wav', 'm4a', 'png', 'jpg'],
+        expressions: {
+          variables: ['time', 'value', 'duration', 'inPoint', 'outPoint', 'fps', 'PI', 'E'],
+          functions: ['wiggle(freq, amp[, octaves, ampMult])', 'loopOut(type)', 'loopIn(type)', 'linear(t,t1,t2,v1,v2)', 'ease(...)', 'easeIn(...)', 'easeOut(...)', 'valueAtTime(t)', 'random(a,b)', 'noise(x)', 'clamp(v,a,b)', 'sin/cos/tan/abs/min/max/round/floor/ceil/sqrt/pow/exp/log'],
+          examples: ['wiggle(2, 25)', 'value + time*45', '100 + sin(time*2*PI)*10', "loopOut('pingpong')"],
+        },
         notes: {
           lut: "add_effect type 'lut' with params.file = absolute path of a .cube file (3D or 1D), intensity 0-100",
           ofx: "OpenFX plugins: list_plugins, then add_effect type 'ofx' with plugin = plugin id (video/image clips only). Numeric params can be keyframed as fx.<effectId>.<param>",
           lottie: 'Lottie .json animations can be imported with import_media and used like video clips',
         },
       };
+    }
+    case 'importSubtitles': {
+      const { parseSubtitles } = require('./subtitles');
+      if (!args.path) throw new Error('path(.srt/.vtt 파일 경로)가 필요합니다');
+      const items = parseSubtitles(fs.readFileSync(args.path, 'utf8'));
+      const offset = Number(args.offset) || 0;
+      return dispatch('addSubtitles', { items: items.map((it) => ({ ...it, start: it.start + offset, end: it.end + offset })), style: args.style, transform: args.transform, trackId: args.trackId }, 'internal');
+    }
+    case 'exportSubtitles': {
+      const { toSrt, toVtt } = require('./subtitles');
+      const p = state.project;
+      let texts = p.clips.filter((c) => c.type === 'text' && !c.disabled);
+      let trackId = args.trackId;
+      if (!trackId) {
+        const counts = {};
+        for (const c of texts) counts[c.trackId] = (counts[c.trackId] || 0) + 1;
+        trackId = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0];
+      }
+      texts = texts.filter((c) => c.trackId === trackId).sort((a, b) => a.start - b.start);
+      if (!texts.length) throw new Error('내보낼 텍스트(자막) 클립이 없습니다');
+      const items = texts.map((c) => ({ text: c.text.content, start: c.start, end: c.start + c.duration }));
+      if (!args.path) throw new Error('path가 필요합니다');
+      fs.writeFileSync(args.path, /\.vtt$/i.test(args.path) ? toVtt(items) : toSrt(items), 'utf8');
+      return { path: args.path, trackId, count: items.length };
+    }
+    case 'normalizeAudio': {
+      const target = Math.min(0, Number(args.targetDb ?? -1));
+      const ids = args.clipIds || [];
+      const updates = [];
+      for (const id of ids) {
+        const c = state.project.clips.find((x) => x.id === id);
+        if (!c || !c.mediaId) continue;
+        const m = state.project.media.find((x) => x.id === c.mediaId);
+        if (!m || !m.hasAudio) continue;
+        const st = await media.volumeStats(m.path);
+        if (st.maxDb === undefined || st.maxDb === null || !isFinite(st.maxDb)) continue;
+        const vol = Math.max(1, Math.min(400, Math.round(100 * Math.pow(10, (target - st.maxDb) / 20))));
+        updates.push({ clipId: id, patch: { volume: vol } });
+      }
+      if (!updates.length) throw new Error('정규화할 오디오 클립이 없습니다');
+      await dispatch('updateClips', { updates }, 'internal');
+      return { normalized: updates.map((u) => ({ clipId: u.clipId, volume: u.patch.volume })), targetDb: target };
     }
     case 'listPlugins':
       return ofx.list({ rescan: !!args.rescan });
@@ -337,9 +390,21 @@ async function dispatch(name, args = {}, source = 'ui') {
       if (!out && source === 'ui') throw new Error('경로가 필요합니다');
       if (!out) out = path.join(os.homedir(), 'Videos', `${state.project.name}.mp4`);
       const dur = P.projectDuration(state.project);
-      const start = Math.max(0, args.start ?? 0);
-      const end = Math.min(args.end ?? dur, dur);
+      const pr = state.project;
+      const useIO = args.useInOut !== false && args.start === undefined && args.end === undefined;
+      const start = Math.max(0, args.start ?? (useIO && pr.inPoint != null ? pr.inPoint : 0));
+      const end = Math.min(args.end ?? (useIO && pr.outPoint != null ? pr.outPoint : dur), dur);
       if (end - start <= 0) throw new Error('타임라인이 비어있습니다');
+      const fmt = require('./exporter').formatOf({ ...args, path: out });
+      if (['png', 'jpg', 'jpeg'].includes(fmt)) {
+        // still frame export (Premiere "Export Frame")
+        const t = args.time ?? start;
+        const r = await askRenderer('renderFrame', { time: t, maxWidth: pr.settings.width, format: fmt === 'png' ? 'png' : 'jpeg' }, 60000);
+        fs.mkdirSync(path.dirname(out), { recursive: true });
+        fs.writeFileSync(out, Buffer.from(r.data, 'base64'));
+        state.exportJob = { state: 'done', path: out, progress: 1, startedAt: Date.now(), finishedAt: Date.now() };
+        return { started: true, done: true, path: out, time: t, width: r.width, height: r.height };
+      }
       state.exportJob = { state: 'running', path: out, progress: 0, startedAt: Date.now(), opts: { ...args, path: out, start, end } };
       askRenderer('startExport', state.exportJob.opts, 1000 * 60 * 60 * 6)
         .then(() => {
@@ -414,10 +479,17 @@ ipcMain.handle('dialog:import', async () => {
   return r.canceled ? [] : r.filePaths;
 });
 
-ipcMain.handle('dialog:exportPath', async (_e, defName) => {
+ipcMain.handle('dialog:exportPath', async (_e, defName, kind) => {
   const r = await dialog.showSaveDialog(win, {
     defaultPath: path.join(app.getPath('videos'), defName || 'export.mp4'),
-    filters: [{ name: 'MP4 (H.264)', extensions: ['mp4'] }, { name: 'WebM (VP9)', extensions: ['webm'] }, { name: 'MOV', extensions: ['mov'] }],
+    filters: {
+      gif: [{ name: 'GIF 애니메이션', extensions: ['gif'] }],
+      mp3: [{ name: 'MP3 오디오', extensions: ['mp3'] }],
+      wav: [{ name: 'WAV 오디오', extensions: ['wav'] }],
+      png: [{ name: 'PNG 이미지', extensions: ['png'] }],
+      jpg: [{ name: 'JPEG 이미지', extensions: ['jpg'] }],
+      srt: [{ name: 'SRT 자막', extensions: ['srt'] }],
+    }[kind] || [{ name: 'MP4 (H.264)', extensions: ['mp4'] }, { name: 'WebM (VP9)', extensions: ['webm'] }, { name: 'MOV', extensions: ['mov'] }],
   });
   return r.canceled ? null : r.filePath;
 });
@@ -547,6 +619,9 @@ function buildMenu() {
         { type: 'separator' },
         { label: '미디어 가져오기…', accelerator: 'CmdOrCtrl+I', click: () => send('menu', 'import') },
         { label: '내보내기…', accelerator: 'CmdOrCtrl+M', click: () => send('menu', 'export') },
+        { type: 'separator' },
+        { label: '자막 가져오기 (SRT/VTT)…', click: () => send('menu', 'importSrt') },
+        { label: '자막 내보내기 (SRT)…', click: () => send('menu', 'exportSrt') },
         { type: 'separator' },
         isMac ? { role: 'close' } : { role: 'quit', label: '종료' },
       ],

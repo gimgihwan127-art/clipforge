@@ -33,6 +33,7 @@ const localTime = (clip) => Math.max(0, Math.min(clip.duration, S.time - clip.st
 /** Generic accessor for a keyframeable property */
 function kfAccess(clip, key) {
   const fxm = /^fx\.([^.]+)\.(.+)$/.exec(key);
+  const mm = /^mask\.([^.]+)\.(.+)$/.exec(key);
   return {
     value: () => A.propValue(clip, key, localTime(clip)),
     keyed: () => !!(clip.keyframes[key] && clip.keyframes[key].length),
@@ -45,6 +46,9 @@ function kfAccess(clip, key) {
       } else if (key in A.TRANSFORM_PROPS) clip.transform[key] = v;
       else if (key === 'volume') clip.volume = v;
       else if (key === 'reveal') clip.text.reveal = v;
+      else if (key === 'pan') clip.pan = v;
+      else if (key === 'textAnim') clip.text.animator = { ...(clip.text.animator || {}), progress: v };
+      else if (mm) { const m = (clip.masks || []).find((x) => x.id === mm[1]); if (m) m[mm[2]] = v; }
       else if (fxm) clip.effects.find((f) => f.id === fxm[1]).params[fxm[2]] = v;
       emit('preview-dirty');
     },
@@ -53,6 +57,9 @@ function kfAccess(clip, key) {
       if (key in A.TRANSFORM_PROPS) return cmd('updateClip', { clipId: clip.id, patch: { transform: { [key]: v } } });
       if (key === 'volume') return cmd('updateClip', { clipId: clip.id, patch: { volume: v } });
       if (key === 'reveal') return cmd('updateClip', { clipId: clip.id, patch: { text: { reveal: v } } });
+      if (key === 'pan') return cmd('updateClip', { clipId: clip.id, patch: { pan: v } });
+      if (key === 'textAnim') return cmd('updateClip', { clipId: clip.id, patch: { text: { animator: { progress: v } } } });
+      if (mm) return cmd('updateMask', { clipId: clip.id, maskId: mm[1], [mm[2]]: v });
       if (fxm) return cmd('updateEffect', { clipId: clip.id, effectId: fxm[1], params: { [fxm[2]]: v } });
     },
   };
@@ -105,7 +112,25 @@ function scrubLabel(text, getV, { step = 1, min, max, onLive, onCommit }) {
   return lab;
 }
 
+const exprOpen = new Set();
+
+function exprRow(clip, key) {
+  const cur = (clip.expressions && clip.expressions[key]) || '';
+  const inp = h('input', { type: 'text', value: cur, placeholder: 'wiggle(2, 20)', spellcheck: 'false', class: 'expr-in' });
+  inp.addEventListener('keydown', (e) => e.stopPropagation());
+  inp.onchange = () =>
+    cmd('setExpression', { clipId: clip.id, property: key, expression: inp.value.trim() })
+      .then(() => { if (!inp.value.trim()) exprOpen.delete(clip.id + '|' + key); })
+      .catch(() => {});
+  const close = h('button', {
+    title: '익스프레션 삭제',
+    onclick: () => { exprOpen.delete(clip.id + '|' + key); cur ? cmd('setExpression', { clipId: clip.id, property: key, expression: '' }) : renderInspector(); },
+  }, '✕');
+  return h('div', { class: 'prow expr-row' }, h('span', { class: 'expr-label' }, '='), inp, close);
+}
+
 function kfRow(clip, key, label, def = {}) {
+  const expr = !!(clip.expressions && clip.expressions[key]);
   const acc = kfAccess(clip, key);
   const keyed = acc.keyed();
   const lt = localTime(clip);
@@ -132,9 +157,15 @@ function kfRow(clip, key, label, def = {}) {
         : cmd('setKeyframe', { clipId: clip.id, property: key, time: lt, value: acc.value() }),
     }, '◆'),
     h('button', { title: '다음 키프레임', onclick: () => { const n = list.find((k) => k.t > lt + 1e-3); if (n) setTime(clip.start + n.t); } }, '▶'),
+    h('button', {
+      class: expr ? 'has expr' : 'expr',
+      title: '익스프레션 (예: wiggle(2, 20), value + time*45, loopOut("pingpong"))',
+      onclick: () => { exprOpen.add(clip.id + '|' + key); renderInspector(); },
+    }, '='),
   );
   const opts = { step: def.step || 1, min: def.min, max: def.max, onLive: (v) => acc.setLocal(v), onCommit: (v) => acc.commit(v) };
   const row = h('div', { class: 'prow' }, sw, scrubLabel(label, () => acc.value(), opts), numInput(acc.value(), opts), nav);
+  const extra = expr || exprOpen.has(clip.id + '|' + key) ? [exprRow(clip, key)] : [];
   if (keyed) {
     const easeSel = h('select', { title: '현재 구간 이징', style: 'grid-column: 2 / 4; font-size: 11px' },
       ...Object.keys(A.EASINGS).map((e) => h('option', { value: e }, e)));
@@ -145,10 +176,10 @@ function kfRow(clip, key, label, def = {}) {
         clipId: clip.id, property: key,
         keyframes: list.map((k) => ({ time: k.t, value: k.v, ease: k === prev ? easeSel.value : k.ease })),
       }));
-      return [row, h('div', { class: 'prow' }, h('span'), easeSel)];
+      return [row, h('div', { class: 'prow' }, h('span'), easeSel), ...extra];
     }
   }
-  return [row];
+  return [row, ...extra];
 }
 
 function plainRow(label, input) {
@@ -199,12 +230,28 @@ function textInspector(clip) {
     plainRow('자간', n('letterSpacing', { min: -20, max: 100 })),
     plainRow('행간', n('lineHeight', { min: 0.5, max: 4, step: 0.05 })),
     ...kfRow(clip, 'reveal', '표시 (%)', { min: 0, max: 100 }),
+    ...textAnimatorRows(clip),
   );
+}
+
+const TEXT_ANIM_LABELS = { none: '없음', fade: '페이드', slideUp: '위로 등장', slideDown: '아래로 등장', scale: '크기', rotate: '회전', blur: '블러', tracking: '자간 벌리기' };
+function textAnimatorRows(clip) {
+  const an = clip.text.animator || { type: 'none', spread: 30 };
+  const type = h('select', {}, ...A.TEXT_ANIMATORS.map((k) => h('option', { value: k }, TEXT_ANIM_LABELS[k] || k)));
+  type.value = an.type || 'none';
+  type.onchange = () => patch(clip, { text: { animator: { type: type.value } } });
+  const rows = [h('div', { class: 'hint', style: 'margin:8px 0 2px' }, '텍스트 애니메이터 (글자별)'), plainRow('종류', type)];
+  if (an.type && an.type !== 'none') {
+    rows.push(plainRow('글자 간격 (%)', numInput(an.spread ?? 30, { min: 0, max: 100, onCommit: (v) => patch(clip, { text: { animator: { spread: v } } }) })));
+    rows.push(...kfRow(clip, 'textAnim', '진행 (%)', { min: 0, max: 100 }));
+  }
+  return rows;
 }
 
 function shapeInspector(clip) {
   const s = clip.shape;
-  const kind = h('select', {}, h('option', { value: 'rect' }, '사각형'), h('option', { value: 'ellipse' }, '원/타원'));
+  const kind = h('select', {}, h('option', { value: 'rect' }, '사각형'), h('option', { value: 'ellipse' }, '원/타원'),
+    h('option', { value: 'polygon' }, '다각형'), h('option', { value: 'star' }, '별'));
   kind.value = s.kind;
   kind.onchange = () => patch(clip, { shape: { kind: kind.value } });
   const n = (k, o = {}) => numInput(s[k], { ...o, onCommit: (v) => patch(clip, { shape: { [k]: v } }) });
@@ -214,10 +261,20 @@ function shapeInspector(clip) {
     i.onchange = () => patch(clip, { shape: { [k]: i.value } });
     return i;
   };
-  return section('도형',
-    plainRow('모양', kind), plainRow('너비', n('width', { min: 1 })), plainRow('높이', n('height', { min: 1 })),
-    plainRow('채우기', col('fill')), plainRow('모서리 둥글기', n('radius', { min: 0 })),
-    plainRow('외곽선 색', col('strokeColor')), plainRow('외곽선 두께', n('strokeWidth', { min: 0 })));
+  const fillType = h('select', {}, h('option', { value: 'solid' }, '단색'), h('option', { value: 'linear' }, '선형 그라디언트'), h('option', { value: 'radial' }, '방사형 그라디언트'));
+  fillType.value = s.fillType || 'solid';
+  fillType.onchange = () => patch(clip, { shape: { fillType: fillType.value } });
+  const rows = [plainRow('모양', kind), plainRow('너비', n('width', { min: 1 })), plainRow('높이', n('height', { min: 1 }))];
+  if (s.kind === 'polygon' || s.kind === 'star') rows.push(plainRow('꼭짓점 수', n('points', { min: 3, max: 64 })));
+  if (s.kind === 'star') rows.push(plainRow('안쪽 반지름 (%)', n('innerRatio', { min: 1, max: 100 })));
+  rows.push(plainRow('채우기', fillType), plainRow('색상', col('fill')));
+  if (s.fillType && s.fillType !== 'solid') {
+    rows.push(plainRow('끝 색상', col('fill2')));
+    if (s.fillType === 'linear') rows.push(plainRow('각도 (°)', n('gradientAngle')));
+  }
+  if (s.kind === 'rect') rows.push(plainRow('모서리 둥글기', n('radius', { min: 0 })));
+  rows.push(plainRow('외곽선 색', col('strokeColor')), plainRow('외곽선 두께', n('strokeWidth', { min: 0 })));
+  return section('도형', ...rows);
 }
 
 const isBig = (v) => typeof v !== 'number' || !isFinite(v) || Math.abs(v) > 1e9;
@@ -321,6 +378,12 @@ function effectsInspector(clip) {
       title = 'fx ' + def.label;
       for (const [p, pd] of Object.entries(def.params)) {
         if (pd.type === 'file') rows.push(lutFileRow(clip, fx));
+        else if (pd.type === 'choice') {
+          const sel = h('select', {}, ...pd.options.map((o, k) => h('option', { value: k }, o)));
+          sel.value = String(Math.round(Number(fx.params[p] ?? pd.def) || 0));
+          sel.onchange = () => cmd('updateEffect', { clipId: clip.id, effectId: fx.id, params: { [p]: Number(sel.value) } });
+          rows.push(h('div', { class: 'prow' }, h('span'), h('label', {}, pd.label), sel, h('span')));
+        }
         else if (pd.type === 'color') {
           const i = h('input', { type: 'color', value: fx.params[p] });
           i.oninput = () => { fx.params[p] = i.value; emit('preview-dirty'); };
@@ -347,7 +410,8 @@ function clipInspector(clip) {
   const track = S.project.tracks.find((t) => t.id === clip.trackId);
   const isAudioOnly = track.kind === 'audio' || (media && media.type === 'audio');
   const root = [];
-  const typeLabel = clip.type === 'text' ? '텍스트' : clip.type === 'shape' ? '도형' : media ? { video: '비디오', audio: '오디오', image: '이미지', lottie: 'Lottie' }[media.type] : '';
+  const special = clip.type === 'null' || clip.type === 'adjustment';
+  const typeLabel = clip.type === 'text' ? '텍스트' : clip.type === 'shape' ? '도형' : clip.type === 'null' ? '널' : clip.type === 'adjustment' ? '조정' : media ? { video: '비디오', audio: '오디오', image: '이미지', lottie: 'Lottie' }[media.type] : '';
   const nameIn = h('input', { type: 'text', value: clip.name, style: 'flex:1' });
   nameIn.addEventListener('keydown', (e) => e.stopPropagation());
   nameIn.onchange = () => patch(clip, { name: nameIn.value });
@@ -361,6 +425,10 @@ function clipInspector(clip) {
     timing.push(plainRow('소스 시작 (초)', numInput(clip.in, { min: 0, step: 0.01, onCommit: (v) => patch(clip, { in: v }) })));
     timing.push(plainRow('속도 (%)', numInput(clip.speed * 100, { min: 10, max: 1600, step: 5, onCommit: (v) => patch(clip, { speed: v / 100, duration: (clip.duration * clip.speed) / (v / 100), allowOverlap: true }) })));
   }
+  const en = h('input', { type: 'checkbox' });
+  en.checked = !clip.disabled;
+  en.onchange = () => patch(clip, { disabled: !en.checked });
+  timing.push(plainRow('사용 (Shift+E)', en));
   root.push(section('클립', ...timing));
 
   if (!isAudioOnly) {
@@ -368,8 +436,9 @@ function clipInspector(clip) {
       ...kfRow(clip, 'x', '위치 X'), ...kfRow(clip, 'y', '위치 Y'),
       ...kfRow(clip, 'scale', '크기 (%)', { min: 0 }), ...kfRow(clip, 'rotation', '회전 (°)'),
       ...kfRow(clip, 'opacity', '불투명도 (%)', { min: 0, max: 100 }),
+      ...(clip.type === 'adjustment' ? [] : [...kfRow(clip, 'anchorX', '기준점 X'), ...kfRow(clip, 'anchorY', '기준점 Y')]),
       h('div', { class: 'row-btns' },
-        h('button', { onclick: () => patch(clip, { transform: { x: 0, y: 0, scale: 100, rotation: 0, opacity: 100 } }) }, '초기화'),
+        h('button', { onclick: () => patch(clip, { transform: { x: 0, y: 0, scale: 100, rotation: 0, opacity: 100, anchorX: 0, anchorY: 0 } }) }, '초기화'),
         media && media.width ? h('button', { onclick: () => {
           const W = S.project.settings.width, H = S.project.settings.height;
           const fit = Math.min(W / media.width, H / media.height);
@@ -379,7 +448,38 @@ function clipInspector(clip) {
     const blend = h('select', {}, ...A.BLEND_MODES.map((b) => h('option', { value: b }, b)));
     blend.value = clip.blendMode || 'normal';
     blend.onchange = () => patch(clip, { blendMode: blend.value });
-    root.push(section('합성', plainRow('블렌드 모드', blend)));
+    const comp = [plainRow('블렌드 모드', blend)];
+    // parenting (After Effects pick-whip)
+    const parents = S.project.clips.filter((c) => c.id !== clip.id && c.type !== 'adjustment' && S.project.tracks.find((t) => t.id === c.trackId)?.kind === 'video');
+    const par = h('select', {}, h('option', { value: '' }, '없음'), ...parents.map((c) => h('option', { value: c.id }, (c.type === 'null' ? '◎ ' : '') + c.name)));
+    par.value = clip.parentId || '';
+    par.onchange = () => patch(clip, { parentId: par.value });
+    comp.push(plainRow('부모 레이어', par));
+    if (!special) {
+      const MATTE_LABELS = { none: '없음', alpha: '알파 매트', alphaInverted: '알파 반전 매트', luma: '루마 매트', lumaInverted: '루마 반전 매트' };
+      const matte = h('select', { title: '바로 위 비디오 트랙의 클립을 매트로 사용합니다' }, ...A.MATTES.map((m) => h('option', { value: m }, MATTE_LABELS[m] || m)));
+      matte.value = clip.matte || 'none';
+      matte.onchange = () => patch(clip, { matte: matte.value });
+      comp.push(plainRow('트랙 매트', matte));
+    }
+    root.push(section('합성', ...comp));
+    if (!special) root.push(masksInspector(clip));
+  }
+  if (media && (media.type === 'video' || media.type === 'lottie')) {
+    const remapped = !!(clip.keyframes.timeRemap && clip.keyframes.timeRemap.length);
+    root.push(section('시간 리매핑',
+      ...(remapped ? kfRow(clip, 'timeRemap', '소스 시간 (초)', { min: 0, step: 0.01 }) : []),
+      h('div', { class: 'row-btns' },
+        h('button', { title: '재생헤드 위치에 2초 정지 화면을 끼워 넣고 뒤 클립을 밉니다', onclick: () => cmd('freezeFrame', { clipId: clip.id, time: S.time, duration: 2 }) }, '❄ 정지 프레임 삽입'),
+        h('button', { title: '재생헤드부터 클립 끝까지 정지 화면으로', onclick: () => cmd('freezeFrame', { clipId: clip.id, time: S.time }) }, '❄ 나머지 고정'),
+        h('button', { onclick: () => cmd('reverseClip', { clipId: clip.id }) }, '⇆ 역재생'),
+        remapped ? h('button', { onclick: () => cmd('clearTimeRemap', { clipId: clip.id }) }, '원래대로') : h('button', {
+          title: '소스 시간 키프레임으로 속도 램프를 만듭니다',
+          onclick: () => cmd('setKeyframes', { clipId: clip.id, property: 'timeRemap', keyframes: [
+            { time: 0, value: clip.in, ease: 'easeInOut' },
+            { time: clip.duration, value: clip.in + clip.duration * clip.speed, ease: 'linear' }] }),
+        }, '⏱ 리매핑 켜기')),
+      remapped ? h('div', { class: 'hint' }, '시간 리매핑 중에는 소리가 나지 않습니다.') : null));
   }
   if (clip.type === 'text') root.push(textInspector(clip));
   if (clip.type === 'shape') root.push(shapeInspector(clip));
@@ -388,7 +488,10 @@ function clipInspector(clip) {
     const mute = h('input', { type: 'checkbox' });
     mute.checked = !!clip.muted;
     mute.onchange = () => patch(clip, { muted: mute.checked });
-    const rows = [...kfRow(clip, 'volume', '볼륨 (%)', { min: 0, max: 400 })];
+    const rows = [...kfRow(clip, 'volume', '볼륨 (%)', { min: 0, max: 400 }), ...kfRow(clip, 'pan', '팬 (L/R)', { min: -100, max: 100 })];
+    const eq = (k) => numInput((clip.audio && clip.audio[k]) || 0, { min: -24, max: 24, step: 0.5, onCommit: (v) => patch(clip, { audio: { [k]: v } }) });
+    rows.push(plainRow('저음 EQ (dB)', eq('bass')), plainRow('고음 EQ (dB)', eq('treble')));
+    rows.push(h('div', { class: 'row-btns' }, h('button', { title: '최대 피크를 -1 dB로 맞춥니다', onclick: () => cmd('normalizeAudio', { clipIds: [clip.id] }) }, '📈 노멀라이즈')));
     if (track.kind === 'video') {
       rows.push(plainRow('오디오 끄기', mute));
       rows.push(h('div', { class: 'row-btns' }, h('button', { onclick: () => cmd('detachAudio', { clipId: clip.id }) }, '오디오 분리 → 오디오 트랙')));
@@ -407,7 +510,7 @@ function clipInspector(clip) {
   });
   root.push(section('트랜지션', ...trRows));
 
-  if (!isAudioOnly) {
+  if (!isAudioOnly && clip.type !== 'null') {
     const fxSec = h('div', { class: 'section' }, h('div', { class: 'sh' }, '이펙트'), h('div', { class: 'sb' }, ...effectsInspector(clip)));
     root.push(fxSec);
     const pre = h('select', {}, h('option', { value: '' }, '프리셋 적용…'), ...Object.entries(A.PRESETS).map(([k, v]) => h('option', { value: k }, v)));
@@ -419,6 +522,37 @@ function clipInspector(clip) {
     h('button', { onclick: () => cmd('splitClip', { clipId: clip.id, time: S.time }) }, '재생헤드에서 분할'),
     h('button', { class: 'danger', onclick: () => cmd('deleteClips', { clipIds: [clip.id] }) }, '삭제')));
   return root;
+}
+
+function masksInspector(clip) {
+  const masks = clip.masks || [];
+  const blocks = masks.map((m) => {
+    const inv = h('input', { type: 'checkbox', title: '반전' });
+    inv.checked = !!m.invert;
+    inv.onchange = () => cmd('updateMask', { clipId: clip.id, maskId: m.id, invert: inv.checked });
+    const mode = h('select', {}, h('option', { value: 'add' }, '더하기'), h('option', { value: 'subtract' }, '빼기'), h('option', { value: 'intersect' }, '교차'));
+    mode.value = m.mode || 'add';
+    mode.onchange = () => cmd('updateMask', { clipId: clip.id, maskId: m.id, mode: mode.value });
+    const k = (p) => `mask.${m.id}.${p}`;
+    const rows = [
+      plainRow('모드', mode), plainRow('반전', inv),
+      ...kfRow(clip, k('x'), '위치 X'), ...kfRow(clip, k('y'), '위치 Y'),
+      ...(m.shape === 'path' ? [] : [...kfRow(clip, k('width'), '너비', { min: 0 }), ...kfRow(clip, k('height'), '높이', { min: 0 })]),
+      ...kfRow(clip, k('rotation'), '회전 (°)'),
+      ...kfRow(clip, k('feather'), '페더 (px)', { min: 0 }),
+      ...kfRow(clip, k('opacity'), '불투명도 (%)', { min: 0, max: 100 }),
+      ...kfRow(clip, k('expansion'), '확장 (px)'),
+    ];
+    return h('div', { class: 'mask-block' },
+      h('div', { class: 'mask-head' }, (m.shape === 'rect' ? '▭ ' : m.shape === 'ellipse' ? '◯ ' : '✎ ') + m.name,
+        h('button', { class: 'x danger', title: '마스크 삭제', onclick: () => cmd('removeMask', { clipId: clip.id, maskId: m.id }) }, '✕')),
+      ...rows);
+  });
+  return section('마스크',
+    h('div', { class: 'row-btns' },
+      h('button', { onclick: () => cmd('addMask', { clipId: clip.id, shape: 'ellipse' }) }, '◯ 타원 마스크'),
+      h('button', { onclick: () => cmd('addMask', { clipId: clip.id, shape: 'rect', feather: 0 }) }, '▭ 사각형 마스크')),
+    ...blocks);
 }
 
 async function silenceCut(clip) {
@@ -459,7 +593,7 @@ function projectInspector() {
       plainRow('프레임 레이트', numInput(s.fps, { min: 1, max: 120, onCommit: (v) => cmd('setSettings', { fps: v }) })),
       plainRow('배경색', bg),
       h('div', { class: 'presets' }, ...presets.map(([l, w, hh]) => h('button', { onclick: () => cmd('setSettings', { width: w, height: hh }) }, l)))),
-    h('div', { class: 'hint' }, '클립을 선택하면 모션 · 이펙트 · 키프레임을 편집할 수 있습니다.\n\n단축키: Space 재생 · V 선택 · C 자르기 · Ctrl+K 분할 · Del 삭제 · Shift+Del 리플 삭제 · Ctrl+D 복제 · ←/→ 프레임 이동 · M 마커 · Ctrl+휠 줌'),
+    h('div', { class: 'hint' }, '클립을 선택하면 모션 · 이펙트 · 키프레임을 편집할 수 있습니다.\n\n단축키: Space 재생 · J/K/L 셔틀 · V 선택 · C 자르기 · B 리플 · N 롤 · Y 슬립 · U 슬라이드 · Ctrl+K 분할 · Del 삭제 · Shift+Del 리플 삭제 · Ctrl+C/V 복사·붙여넣기 · Ctrl+Alt+V 속성 붙여넣기 · Shift+E 사용/해제 · Ctrl+D 복제 · I/O 인·아웃 · ; 리프트 · \' 추출 · ←/→ 프레임 이동 · M 마커 · Ctrl+휠 줌'),
   ];
 }
 

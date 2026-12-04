@@ -63,6 +63,17 @@
           <div class="item" data-add="rect">▭&nbsp; 사각형</div>
           <div class="item" data-add="ellipse">◯&nbsp; 원</div>
           <div class="item" data-add="solid">■&nbsp; 단색 배경</div>
+          <div class="item" data-add="polygon">⬡&nbsp; 다각형</div>
+          <div class="item" data-add="star">★&nbsp; 별</div>
+          <div class="item" data-add="gradient">▦&nbsp; 그라디언트 배경</div>
+          <div class="item" data-add="adjustment">◐&nbsp; 조정 레이어 (아래 전체에 이펙트)</div>
+          <div class="item" data-add="null">◎&nbsp; 널 오브젝트 (부모 컨트롤러)</div>
+          <div class="item" data-add="animtitle">T&nbsp; 글자별 애니메이션 제목</div>
+        </div>
+        <div class="hint" style="margin-top:10px">자막 파일</div>
+        <div class="item-list">
+          <div class="item" data-action="importSrt">⤓&nbsp; SRT/VTT 자막 가져오기…</div>
+          <div class="item" data-action="exportSrt">⤒&nbsp; 자막을 SRT로 내보내기…</div>
         </div>
       </div>
     </section>
@@ -110,6 +121,10 @@
         <div class="tools">
           <button data-tool="select" class="active" title="선택 도구 (V)">⬉ 선택</button>
           <button data-tool="razor" title="자르기 도구 (C)">✂ 자르기</button>
+          <button data-tool="ripple" title="리플 편집 도구 (B): 가장자리를 끌면 뒤 클립이 따라 움직입니다">⇤ 리플</button>
+          <button data-tool="roll" title="롤 편집 도구 (N): 두 클립 사이의 편집점을 이동">⇹ 롤</button>
+          <button data-tool="slip" title="슬립 도구 (Y): 위치는 그대로, 소스 구간만 이동">⇔ 슬립</button>
+          <button data-tool="slide" title="슬라이드 도구 (U): 양 옆 클립을 조정하며 클립 이동">⇆ 슬라이드</button>
           <button data-action="split" title="재생 헤드에서 자르기 (Ctrl+K)">재생헤드에서 분할</button>
           <button data-action="snap" id="btnSnap" class="active" title="스냅 (S)">🧲 스냅</button>
         </div>

@@ -101,7 +101,7 @@ h4 { margin: 12px 2px 6px; font-size: 11px; color: var(--muted); text-transform:
 #inspector .section { border: 1px solid var(--line); border-radius: 6px; margin-bottom: 8px; background: #1b1c21; }
 #inspector .section > .sh { padding: 7px 9px; font-weight: 600; display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--line); }
 #inspector .section > .sb { padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
-.prow { display: grid; grid-template-columns: 22px 1fr 96px 54px; align-items: center; gap: 4px; min-height: 26px; }
+.prow { display: grid; grid-template-columns: 22px 1fr 96px 66px; align-items: center; gap: 4px; min-height: 26px; }
 .prow.nokf { grid-template-columns: 1fr 150px; }
 .prow label { color: #c1c3cc; cursor: ew-resize; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .prow.nokf label { cursor: default; }
@@ -199,3 +199,18 @@ pre.code { background: #0f1013; border: 1px solid var(--line); border-radius: 6p
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: #3a3c44; border-radius: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+.kfnav button.expr { font-weight: 700; }
+.kfnav button.expr.has { color: #6fd1ff; }
+.prow.expr-row { grid-template-columns: 22px 1fr 22px; }
+.expr-label { color: #6fd1ff; font-weight: 700; text-align: center; }
+.expr-in { font-family: Consolas, Menlo, monospace; font-size: 11px; color: #9fe3ff; }
+.mask-block { border-left: 2px solid #3a7bd5; padding-left: 6px; margin: 6px 0; }
+.mask-head { display: flex; justify-content: space-between; align-items: center; color: #9cc0ff; margin-bottom: 2px; }
+.clip.disabled { opacity: 0.35; filter: grayscale(1); }
+#ruler .io-range { position: absolute; top: 0; bottom: 0; background: rgba(120, 170, 255, 0.22); border-left: 2px solid #6fa8ff; border-right: 2px solid #6fa8ff; pointer-events: none; }
+.clip.null { background: repeating-linear-gradient(45deg, #444 0 6px, #555 6px 12px) !important; }
+.clip.adjustment { background: linear-gradient(90deg, #6b4fa0, #8a63c9) !important; }
+.trim-tip { position: fixed; z-index: 50; background: #111c; color: #fff; padding: 2px 6px; border-radius: 3px; font-size: 11px; pointer-events: none; }
+#timeline.trimtool .clip { cursor: col-resize; }
+#ruler .io-mark { position: absolute; top: 0; height: 100%; width: 0; border-left: 2px solid #6fa8ff; }

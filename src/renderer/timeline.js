@@ -50,7 +50,16 @@ export function renderTimeline() {
     html += `<div class="tick ${isMajor ? 'major' : 'minor'}" style="left:${x}px"></div>`;
     if (isMajor) html += `<div class="lbl" style="left:${x}px">${fmtRuler(Math.round(t * 100) / 100)}</div>`;
   }
-  for (const m of S.project.markers || []) html += `<div class="marker" title="${escapeHtml(m.label || '마커')}" style="left:${m.time * pps}px"></div>`;
+  const MC = { green: '#4caf50', red: '#e5484d', purple: '#a06cd5', orange: '#f5a524', yellow: '#f4c542', white: '#eeeeee', blue: '#3a8bff', cyan: '#2ec5d3' };
+  const pin = S.project.inPoint, pout = S.project.outPoint;
+  if (pin != null || pout != null) {
+    const a = (pin ?? 0) * pps, b = (pout ?? dur) * pps;
+    html += `<div class="io-range" title="인/아웃 구간 (I/O, Alt+X 지우기)" style="left:${a}px;width:${Math.max(0, b - a)}px"></div>`;
+  }
+  for (const m of S.project.markers || []) {
+    const tip = escapeHtml((m.label || '마커') + (m.comment ? '\n' + m.comment : ''));
+    html += `<div class="marker" data-marker="${m.id}" title="${tip}" style="left:${m.time * pps}px;background:${MC[m.color] || MC.yellow}"></div>`;
+  }
   ruler.innerHTML = html;
 
   // headers + lanes
@@ -86,7 +95,7 @@ function clipEl(c, track) {
   const pps = S.pxPerSec;
   const el = document.createElement('div');
   const kind = clipClass(c);
-  el.className = `clip ${kind} ${S.selection.has(c.id) ? 'selected' : ''} ${track.locked ? 'locked' : ''}`;
+  el.className = `clip ${kind} ${S.selection.has(c.id) ? 'selected' : ''} ${track.locked ? 'locked' : ''} ${c.disabled ? 'disabled' : ''}`;
   el.dataset.clip = c.id;
   el.style.left = c.start * pps + 'px';
   el.style.width = Math.max(2, c.duration * pps) + 'px';
@@ -102,7 +111,8 @@ function clipEl(c, track) {
   if (c.transitionIn && c.transitionIn.type !== 'none') inner += `<div class="tr in" style="left:0;width:${c.transitionIn.duration * pps}px"></div>`;
   if (c.transitionOut && c.transitionOut.type !== 'none') inner += `<div class="tr out" style="right:0;width:${c.transitionOut.duration * pps}px"></div>`;
   const label = c.type === 'text' ? 'T  ' + c.text.content.split('\n')[0] : c.name;
-  const speed = c.speed && c.speed !== 1 ? ` [${Math.round(c.speed * 100)}%]` : '';
+  const speed = (c.speed && c.speed !== 1 ? ` [${Math.round(c.speed * 100)}%]` : '') + (c.keyframes && c.keyframes.timeRemap && c.keyframes.timeRemap.length ? ' ⏱' : '') +
+    (c.masks && c.masks.length ? ' ◯' : '') + (c.matte && c.matte !== 'none' ? ' ▦' : '') + (c.parentId ? ' 🔗' : '');
   inner += `<div class="cl-name">${escapeHtml(label)}${speed}${c.muted && kind === 'video' ? ' 🔇' : ''}</div>`;
   if (c.effects && c.effects.length) inner += `<div class="fxdot">fx ${c.effects.length}</div>`;
   if (S.selection.has(c.id)) {
@@ -201,6 +211,8 @@ function onLanesMouseDown(e) {
     return;
   }
 
+  if (TRIM_TOOLS.has(S.tool)) return startTrimTool(e, clip, clipNode);
+
   const mode = e.target.classList.contains('handle') ? (e.target.classList.contains('l') ? 'trimL' : 'trimR') : 'move';
   if (!S.selection.has(clip.id)) select([clip.id], e.shiftKey);
   else if (e.shiftKey) {
@@ -216,6 +228,62 @@ function onLanesMouseDown(e) {
   drag.pts = snapPoints(drag.exclude);
   window.addEventListener('mousemove', onDragMove);
   window.addEventListener('mouseup', onDragUp);
+  e.preventDefault();
+}
+
+// ------------------------------------------------------------------ Premiere trim tools
+const TRIM_TOOLS = new Set(['ripple', 'roll', 'slip', 'slide']);
+const TOOL_NAMES = { ripple: '리플', roll: '롤', slip: '슬립', slide: '슬라이드' };
+
+function startTrimTool(e, clip, node) {
+  select([clip.id]);
+  const r = node.getBoundingClientRect();
+  const edge = e.clientX - r.left < r.width / 2 ? 'start' : 'end';
+  let target = clip;
+  if (S.tool === 'roll' && edge === 'start') {
+    // roll the cut on the left: that edit belongs to the previous adjacent clip
+    target = S.project.clips.find((c) => c.trackId === clip.trackId && c.id !== clip.id && Math.abs(c.start + c.duration - clip.start) < 1e-3);
+    if (!target) return;
+  }
+  const tip = document.createElement('div');
+  tip.className = 'trim-tip';
+  document.body.appendChild(tip);
+  const pts = snapPoints(new Set([clip.id]));
+  const edgeT = edge === 'start' ? clip.start : clip.start + clip.duration;
+  const x0 = e.clientX;
+  let delta = 0;
+  const move = (ev) => {
+    delta = (ev.clientX - x0) / S.pxPerSec;
+    let snapAt = null;
+    if (S.tool === 'ripple' || S.tool === 'roll' || S.tool === 'slide') {
+      const ref = S.tool === 'slide' ? clip.start : edgeT;
+      const sn = snapTime(ref + delta, pts);
+      if (sn.snapped !== null) { delta = sn.t - ref; snapAt = sn.snapped; }
+    }
+    showSnap(snapAt);
+    const sign = delta >= 0 ? '+' : '';
+    tip.textContent = `${TOOL_NAMES[S.tool]}${S.tool === 'ripple' ? (edge === 'start' ? ' (시작)' : ' (끝)') : ''} ${sign}${delta.toFixed(2)}초`;
+    tip.style.left = ev.clientX + 12 + 'px';
+    tip.style.top = ev.clientY - 24 + 'px';
+  };
+  const up = async () => {
+    window.removeEventListener('mousemove', move);
+    window.removeEventListener('mouseup', up);
+    tip.remove();
+    showSnap(null);
+    if (Math.abs(delta) < 1e-3) return;
+    const map = {
+      ripple: ['rippleTrim', { clipId: clip.id, edge, delta, allTracks: e.altKey }],
+      roll: ['rollEdit', { clipId: target.id, delta }],
+      slip: ['slipClip', { clipId: clip.id, delta: -delta * (clip.speed || 1) }],
+      slide: ['slideClip', { clipId: clip.id, delta }],
+    };
+    const [name, args] = map[S.tool];
+    await cmd(name, args).catch(() => {});
+  };
+  move(e);
+  window.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', up);
   e.preventDefault();
 }
 

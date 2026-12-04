@@ -1,6 +1,6 @@
 {
   "name": "clipforge",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "ClipForge — Premiere 스타일 타임라인 + After Effects 스타일 모션그래픽을 통합한 영상 편집기, Claude MCP 연동",
   "main": "src/main/main.js",
   "scripts": {

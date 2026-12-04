@@ -1,6 +1,6 @@
 // ClipForge renderer entry: preview engine, panels, dialogs, shortcuts and the bridge for Claude's requests.
 import { S, on, emit, cmd, toast, getClip, getMedia, select, setTime, projectDuration, selectedClip, addEffectUI, loadPlugins } from './store.js';
-import { MediaPool, drawFrame, visualClipsAt, mediaOf, sourceTime, renderStill } from './compositor.js';
+import { MediaPool, drawFrame, visualClipsAt, mediaOf, sourceTime, renderStill, isRemapped } from './compositor.js';
 import { initTimeline, renderTimeline, updatePlayhead, setZoom, zoomToFit } from './timeline.js';
 import { renderInspector } from './inspector.js';
 import { runExport } from './export.js';
@@ -35,7 +35,7 @@ function resizeCanvas() {
 function audibleClipsAt(t) {
   const p = S.project;
   return p.clips.filter((c) => {
-    if (c.type !== 'media' || t < c.start || t >= c.start + c.duration) return false;
+    if (c.type !== 'media' || c.disabled || isRemapped(c) || t < c.start || t >= c.start + c.duration) return false;
     const m = mediaOf(p, c);
     const tr = p.tracks.find((x) => x.id === c.trackId);
     if (!m || !tr) return false;
@@ -58,7 +58,7 @@ function rawPreviewSource(clip, media) {
   }
   if (media.type === 'lottie') return S.pool.lottie('v:' + clip.id, media).at(sourceTime(clip, S.time));
   const v = elementFor(clip);
-  if (!S.playing) {
+  if (!S.playing || isRemapped(clip) || S.rate < 0) {
     const want = Math.min(sourceTime(clip, S.time), (media.duration || 1) - 0.02);
     if (Math.abs(v.currentTime - want) > 0.5 / S.project.settings.fps && !v.seeking) v.currentTime = want;
   }
@@ -73,6 +73,33 @@ function getPreviewSource(clip, media) {
   return ofxPreview(S.project, clip, media, src, S.time - clip.start, srcKey);
 }
 
+// WebAudio chain per media element for live pan / EQ (export uses the same values through FFmpeg)
+let audioCtx = null;
+function audioGraph(v, clip) {
+  const pan = Math.max(-1, Math.min(1, A.propValue(clip, 'pan', S.time - clip.start) / 100));
+  const bass = (clip.audio && clip.audio.bass) || 0, treble = (clip.audio && clip.audio.treble) || 0;
+  if (!v._cf && !pan && !bass && !treble) return;
+  try {
+    if (!v._cf) {
+      audioCtx = audioCtx || new AudioContext();
+      const src = audioCtx.createMediaElementSource(v);
+      const lo = audioCtx.createBiquadFilter();
+      lo.type = 'lowshelf';
+      lo.frequency.value = 150;
+      const hi = audioCtx.createBiquadFilter();
+      hi.type = 'highshelf';
+      hi.frequency.value = 4000;
+      const pn = audioCtx.createStereoPanner();
+      src.connect(lo).connect(hi).connect(pn).connect(audioCtx.destination);
+      v._cf = { lo, hi, pn };
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    v._cf.lo.gain.value = bass;
+    v._cf.hi.gain.value = treble;
+    v._cf.pn.pan.value = pan;
+  } catch (_) {}
+}
+
 function syncPlayback() {
   const p = S.project;
   const t = S.time;
@@ -82,13 +109,20 @@ function syncPlayback() {
     const v = elementFor(clip);
     if (!v) continue;
     const key = [...S.pool.videos.entries()].find(([, el]) => el === v)[0];
+    if (isRemapped(clip) || S.rate < 0) {
+      // frames are driven by seeking in getPreviewSource
+      v.muted = true;
+      if (!v.paused) v.pause();
+      continue;
+    }
     live.add(key);
+    audioGraph(v, clip);
     const tr = p.tracks.find((x) => x.id === clip.trackId);
     const m = mediaOf(p, clip);
     const vol = Math.max(0, Math.min(1, A.propValue(clip, 'volume', t - clip.start) / 100));
     v.muted = !m.hasAudio || tr.muted || (tr.kind === 'video' && !!clip.muted);
     v.volume = vol;
-    v.playbackRate = clip.speed || 1;
+    v.playbackRate = Math.min(16, (clip.speed || 1) * (S.rate || 1));
     const want = sourceTime(clip, t);
     if (S.playing) {
       if (v.paused) {
@@ -116,9 +150,12 @@ function frameLoop(now) {
   if (S.project) {
     if (S.playing) {
       const dur = projectDuration();
-      let t = playStart.time + (now - playStart.wall) / 1000;
+      let t = playStart.time + ((now - playStart.wall) / 1000) * (S.rate || 1);
       if (t >= dur) {
         t = dur;
+        pause();
+      } else if (t <= 0) {
+        t = 0;
         pause();
       }
       S.time = t;
@@ -135,22 +172,33 @@ function frameLoop(now) {
   requestAnimationFrame(frameLoop);
 }
 
-function play() {
+function play(rate = 1) {
   if (!S.project) return;
-  if (S.time >= projectDuration() - 0.01) S.time = 0;
+  S.rate = rate;
+  if (rate > 0 && S.time >= projectDuration() - 0.01) S.time = 0;
   S.playing = true;
   playStart = { wall: performance.now(), time: S.time };
   $('#btnPlay').textContent = '⏸';
+  $('#tcCurrent').title = rate === 1 ? '' : `셔틀 ${rate}x`;
+  for (const [, v] of S.pool.videos) if (!v.paused) v.pause();
   syncPlayback();
+}
+
+/** Premiere JKL shuttle: L = forward (1x → 2x → 4x → 8x), J = backward, K = stop */
+function shuttle(dir) {
+  if (!S.playing || Math.sign(S.rate) !== dir) return play(dir);
+  play(Math.max(-8, Math.min(8, S.rate * 2)));
+  toast(`셔틀 ${S.rate}x`);
 }
 function pause() {
   S.playing = false;
+  S.rate = 1;
   $('#btnPlay').textContent = '▶';
   for (const [, v] of S.pool.videos) v.pause();
   setTime(S.time);
 }
 function togglePlay() {
-  S.playing ? pause() : play();
+  S.playing ? pause() : play(1);
 }
 
 function updateTimecode() {
@@ -328,7 +376,26 @@ function initLibraryPanels() {
           c = await cmd('addShape', { kind: 'ellipse', start, duration: 5, width: Math.round(H * 0.3), height: Math.round(H * 0.3), fill: '#f43f5e' });
           break;
         case 'solid':
-          c = await cmd('addShape', { kind: 'rect', start, duration: 5, width: W, height: H, fill: '#1f2937' });
+          c = await cmd('addShape', { kind: 'solid', start, duration: 5, fill: '#1f2937' });
+          break;
+        case 'polygon':
+          c = await cmd('addShape', { kind: 'polygon', start, duration: 5, width: Math.round(H * 0.3), height: Math.round(H * 0.3), fill: '#22c55e', style: { points: 6 } });
+          break;
+        case 'star':
+          c = await cmd('addShape', { kind: 'star', start, duration: 5, width: Math.round(H * 0.3), height: Math.round(H * 0.3), fill: '#facc15', style: { points: 5, innerRatio: 45 } });
+          break;
+        case 'gradient':
+          c = await cmd('addShape', { kind: 'solid', start, duration: 5, fill: '#1e3a8a', style: { fillType: 'linear', fill2: '#9333ea', gradientAngle: 135 } });
+          break;
+        case 'adjustment':
+          c = await cmd('addAdjustmentLayer', { start, duration: 5 });
+          break;
+        case 'null':
+          c = await cmd('addNull', { start, duration: 5 });
+          break;
+        case 'animtitle':
+          c = await cmd('addText', { text: '애니메이션 제목', start, duration: 4, style: { size: Math.round(H * 0.09) } });
+          await cmd('applyPreset', { clipId: c.id, preset: 'textCascade' });
           break;
       }
       if (c) select([c.id]);
@@ -431,16 +498,29 @@ async function exportDialog() {
   const body = document.createElement('div');
   const s = S.project.settings;
   body.innerHTML = `
+    <div class="field"><span>형식</span><select id="exFmt">
+      <option value="mp4">MP4 (H.264)</option><option value="mov">MOV</option><option value="webm">WebM</option>
+      <option value="gif">GIF 애니메이션</option><option value="mp3">MP3 (오디오만)</option><option value="wav">WAV (오디오만)</option>
+      <option value="png">PNG (현재 프레임)</option><option value="jpg">JPG (현재 프레임)</option></select></div>
     <div class="field"><span>파일</span><div><input type="text" id="exPath" readonly placeholder="저장 위치 선택" /><button id="exBrowse">찾아보기</button></div></div>
     <div class="field"><span>품질</span><select id="exQ"><option value="14">최고 (큰 용량)</option><option value="18" selected>높음</option><option value="23">표준</option><option value="28">저용량</option></select></div>
     <div class="field"><span>인코딩 속도</span><select id="exPreset"><option value="veryfast">빠름</option><option value="medium" selected>보통</option><option value="slow">느림 (더 작은 파일)</option></select></div>
-    <div class="field"><span>범위</span><select id="exRange"><option value="all">전체 시퀀스</option><option value="sel">선택한 클립 범위</option></select></div>
+    <div class="field"><span>범위</span><select id="exRange"><option value="all">전체 시퀀스</option><option value="sel">선택한 클립 범위</option>${S.project.inPoint != null || S.project.outPoint != null ? '<option value="io" selected>인/아웃 구간</option>' : ''}</select></div>
     <div class="muted">${s.width}×${s.height} · ${s.fps}fps · 길이 ${A.formatTime(projectDuration(), s.fps)}</div>
     <div class="progress"><div id="exBar"></div></div>
     <div id="exInfo" class="muted"></div>`;
   const pathIn = body.querySelector('#exPath');
+  const fmtSel = body.querySelector('#exFmt');
+  const fmt = () => fmtSel.value;
+  const kind = () => (['mp4', 'mov', 'webm'].includes(fmt()) ? undefined : fmt());
+  fmtSel.onchange = () => {
+    if (pathIn.value) pathIn.value = pathIn.value.replace(/\.[^.\\/]+$/, '.' + fmt());
+    const still = fmt() === 'png' || fmt() === 'jpg', audio = fmt() === 'mp3' || fmt() === 'wav';
+    for (const id of ['#exQ', '#exPreset']) body.querySelector(id).closest('.field').style.display = still || audio || fmt() === 'gif' ? 'none' : '';
+    body.querySelector('#exRange').closest('.field').style.display = still ? 'none' : '';
+  };
   body.querySelector('#exBrowse').onclick = async () => {
-    const p = await cf.exportPathDialog(`${S.project.name}.mp4`);
+    const p = await cf.exportPathDialog(`${S.project.name}.${fmt()}`, kind());
     if (p) pathIn.value = p;
   };
   const dlg = modal('내보내기', body, [
@@ -451,18 +531,34 @@ async function exportDialog() {
       id: 'exStart',
       onClick: async (_c, btn) => {
         if (!pathIn.value) {
-          const p = await cf.exportPathDialog(`${S.project.name}.mp4`);
+          const p = await cf.exportPathDialog(`${S.project.name}.${fmt()}`, kind());
           if (!p) return;
           pathIn.value = p;
         }
         let start = 0, end = projectDuration();
-        if (body.querySelector('#exRange').value === 'sel' && S.selection.size) {
+        const range = body.querySelector('#exRange').value;
+        if (range === 'io') {
+          start = S.project.inPoint ?? 0;
+          end = S.project.outPoint ?? end;
+        } else if (range === 'sel' && S.selection.size) {
           const cl = [...S.selection].map(getClip);
           start = Math.min(...cl.map((c) => c.start));
           end = Math.max(...cl.map((c) => c.start + c.duration));
         }
         btn.disabled = true;
-        await cmd('exportVideo', { path: pathIn.value, crf: +body.querySelector('#exQ').value, preset: body.querySelector('#exPreset').value, start, end }).catch(() => (btn.disabled = false));
+        if (fmt() === 'png' || fmt() === 'jpg') {
+          const r = await cmd('exportVideo', { path: pathIn.value, format: fmt(), time: S.time }).catch(() => null);
+          btn.disabled = false;
+          if (r) {
+            body.querySelector('#exInfo').innerHTML = '✅ 프레임 저장 완료 ';
+            const b = document.createElement('button');
+            b.textContent = '폴더에서 보기';
+            b.onclick = () => cf.showItem(pathIn.value);
+            body.querySelector('#exInfo').append(b);
+          }
+          return;
+        }
+        await cmd('exportVideo', { path: pathIn.value, format: fmt(), crf: +body.querySelector('#exQ').value, preset: body.querySelector('#exPreset').value, start, end, useInOut: false }).catch(() => (btn.disabled = false));
       },
     },
   ]);
@@ -505,6 +601,19 @@ async function claudeDialog() {
 // ------------------------------------------------------------------ actions & shortcuts
 const actions = {
   new: newProjectDialog,
+  importSrt: async () => {
+    const f = await cf.openFileDialog({ title: '자막 파일 선택', filters: [{ name: '자막 (.srt, .vtt)', extensions: ['srt', 'vtt'] }] });
+    if (!f) return;
+    const H = S.project.settings.height;
+    const r = await cmd('importSubtitles', { path: f, style: { size: Math.round(H * 0.045), weight: 600, strokeWidth: 3 }, transform: { y: Math.round(H * 0.38) } }).catch(() => null);
+    if (r) toast(`자막 ${(r.clipIds || r.clips || []).length || ''}개를 가져왔습니다`);
+  },
+  exportSrt: async () => {
+    const p = await cf.exportPathDialog(`${S.project.name}.srt`, 'srt');
+    if (!p) return;
+    const r = await cmd('exportSubtitles', { path: p }).catch(() => null);
+    if (r) toast(`자막 ${r.count}개를 저장했습니다: ${p}`);
+  },
   open: async () => {
     if (S.dirty && !confirm('저장하지 않은 변경 사항이 있습니다. 계속할까요?')) return;
     const r = await cmd('openProject', {});
@@ -540,6 +649,50 @@ function setTool(t) {
   S.tool = t;
   document.querySelectorAll('[data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === t));
   $('#timeline').classList.toggle('razor', t === 'razor');
+  $('#timeline').classList.toggle('trimtool', ['ripple', 'roll', 'slip', 'slide'].includes(t));
+}
+
+// ------------------------------------------------------------------ clipboard / in-out / enable
+let clipboard = null;
+function copyClips() {
+  if (!S.selection.size) return;
+  clipboard = S.project.clips.filter((c) => S.selection.has(c.id)).map((c) => JSON.parse(JSON.stringify(c)));
+  toast(`클립 ${clipboard.length}개 복사됨 (Ctrl+V 붙여넣기 · Ctrl+Alt+V 속성 붙여넣기)`);
+}
+async function pasteClipsAt(insert) {
+  if (!clipboard) return toast('복사한 클립이 없습니다 (Ctrl+C)');
+  const r = await cmd('pasteClips', { clips: clipboard, time: S.time, overwrite: !insert });
+  const ids = Array.isArray(r) ? r : (r && r.clipIds) || [];
+  if (ids.length) select(ids);
+}
+function pasteAttributesDialog() {
+  if (!clipboard || !clipboard.length) return toast('먼저 속성을 가져올 클립을 복사하세요 (Ctrl+C)');
+  const targets = [...S.selection].filter((id) => id !== clipboard[0].id);
+  if (!targets.length) return toast('속성을 붙여넣을 클립을 선택하세요');
+  const items = [['transform', '모션 (위치·크기·회전·불투명도)'], ['effects', '이펙트'], ['keyframes', '키프레임'], ['masks', '마스크'], ['expressions', '익스프레션'], ['audio', '오디오 (볼륨·팬·EQ)'], ['blend', '블렌드 모드'], ['transitions', '트랜지션']];
+  const body = document.createElement('div');
+  body.innerHTML = `<div class="hint">「${escapeHtml(clipboard[0].name)}」의 속성을 선택한 클립 ${targets.length}개에 붙여넣습니다.</div>` +
+    items.map(([k, l]) => `<label style="display:block;margin:4px 0"><input type="checkbox" value="${k}" ${k === 'audio' ? '' : 'checked'}> ${l}</label>`).join('');
+  modal('속성 붙여넣기', body, [
+    { label: '취소', onClick: (c) => c() },
+    { label: '붙여넣기', primary: true, onClick: async (c) => {
+      const what = [...body.querySelectorAll('input:checked')].map((i) => i.value);
+      if (what.length) await cmd('copyAttributes', { fromClipId: clipboard[0].id, toClipIds: targets, what }).catch(() => {});
+      c();
+    } },
+  ]);
+}
+function setInOutAt(which) {
+  const p = S.project;
+  const t = Math.round(S.time * 1000) / 1000;
+  if (which === 'in') cmd('setInOut', p.outPoint != null && p.outPoint <= t ? { in: t, out: null } : { in: t });
+  else cmd('setInOut', p.inPoint != null && p.inPoint >= t ? { in: null, out: t } : { out: t });
+}
+function toggleEnabled() {
+  const clips = S.project.clips.filter((c) => S.selection.has(c.id));
+  if (!clips.length) return;
+  const to = clips.some((c) => !c.disabled);
+  cmd('updateClips', { updates: clips.map((c) => ({ clipId: c.id, patch: { disabled: to } })) });
 }
 
 function initShortcuts() {
@@ -559,7 +712,23 @@ function initShortcuts() {
     else if (mod && k === 'k') { e.preventDefault(); actions.split(); }
     else if (mod && k === 'd') { e.preventDefault(); const c = selectedClip(); if (c) cmd('duplicateClip', { clipId: c.id }).then((d) => select([d.id])); }
     else if (mod && k === 'a') { e.preventDefault(); select(S.project.clips.map((c) => c.id)); }
+    else if (mod && k === 'c') { e.preventDefault(); copyClips(); }
+    else if (mod && e.altKey && k === 'v') { e.preventDefault(); pasteAttributesDialog(); }
+    else if (mod && k === 'v') { e.preventDefault(); pasteClipsAt(e.shiftKey); }
     else if (mod) return;
+    else if (e.altKey && k === 'x') cmd('setInOut', { in: null, out: null });
+    else if (e.shiftKey && k === 'e') toggleEnabled();
+    else if (k === 'j') shuttle(-1);
+    else if (k === 'k') pause();
+    else if (k === 'l') shuttle(1);
+    else if (k === 'i') setInOutAt('in');
+    else if (k === 'o') setInOutAt('out');
+    else if (k === ';') cmd('liftRange', {}).catch(() => {});
+    else if (k === "'") cmd('extractRange', {}).catch(() => {});
+    else if (k === 'b') setTool('ripple');
+    else if (k === 'n') setTool('roll');
+    else if (k === 'y') setTool('slip');
+    else if (k === 'u') setTool('slide');
     else if (k === 'delete' || k === 'backspace') { e.preventDefault(); actions.delete(e.shiftKey); }
     else if (k === 'v') setTool('select');
     else if (k === 'c') setTool('razor');

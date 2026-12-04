@@ -87,8 +87,8 @@ const num = (description) => ({ type: 'number', description });
 const str = (description) => ({ type: 'string', description });
 const transformSchema = {
   type: 'object',
-  description: 'Transform. x/y are pixel offsets from the frame centre (0,0 = centred; +y = down). scale in % (100 = fit to frame). rotation in degrees. opacity 0-100.',
-  properties: { x: { type: 'number' }, y: { type: 'number' }, scale: { type: 'number' }, rotation: { type: 'number' }, opacity: { type: 'number' } },
+  description: 'Transform. x/y are pixel offsets from the frame centre (0,0 = centred; +y = down; for a parented layer they are offsets from the parent). scale in % (100 = fit to frame). rotation in degrees. opacity 0-100. anchorX/anchorY: anchor point offset from the layer centre (rotation/scale pivot).',
+  properties: { x: { type: 'number' }, y: { type: 'number' }, scale: { type: 'number' }, rotation: { type: 'number' }, opacity: { type: 'number' }, anchorX: { type: 'number' }, anchorY: { type: 'number' } },
 };
 const transitionSchema = {
   type: 'object',
@@ -96,7 +96,7 @@ const transitionSchema = {
 };
 const textStyleSchema = {
   type: 'object',
-  description: 'Text style: font (CSS font-family), size (px), color (#hex), weight (100-900), italic, align (left|center|right), strokeColor, strokeWidth, bgColor (#rrggbbaa or empty), bgPadding, lineHeight, letterSpacing, reveal (0-100 % of characters shown).',
+  description: 'Text style: font (CSS font-family), size (px), color (#hex), weight (100-900), italic, align (left|center|right), strokeColor, strokeWidth, bgColor (#rrggbbaa or empty), bgPadding, lineHeight, letterSpacing, reveal (0-100 % of characters shown), animator {type: none|fade|slideUp|slideDown|scale|rotate|blur|tracking, spread 0-100} — After Effects-style per-character animator driven by the keyframeable property textAnim (0-100).',
   additionalProperties: true,
 };
 
@@ -226,13 +226,13 @@ const TOOLS = [
   },
   {
     name: 'add_shape',
-    description: 'Add a shape layer (rectangle or ellipse), e.g. for backgrounds, bars, highlights. Full-frame solid: width=project width, height=project height.',
+    description: 'Add a shape layer: rect, ellipse, polygon, star, or solid (full-frame colour layer). Good for backgrounds, bars, highlights, track-matte sources.',
     inputSchema: {
       type: 'object',
       properties: {
-        kind: { type: 'string', enum: ['rect', 'ellipse'] },
+        kind: { type: 'string', enum: ['rect', 'ellipse', 'polygon', 'star', 'solid'] },
         start: num(''), duration: num(''), width: num('px'), height: num('px'), fill: str('#hex'),
-        style: { type: 'object', description: 'strokeColor, strokeWidth, radius (corner radius)', additionalProperties: true },
+        style: { type: 'object', description: 'strokeColor, strokeWidth, radius (corner radius), points (polygon/star corners), innerRatio (star inner radius %), fillType (solid|linear|radial gradient), fill2 (gradient end colour), gradientAngle', additionalProperties: true },
         transform: transformSchema, trackId: str(''),
       },
     },
@@ -240,7 +240,11 @@ const TOOLS = [
   },
   {
     name: 'update_clip',
-    description: 'Modify a clip: move (start, trackId), trim (in, duration), speed, volume, muted, name, transform, blendMode, transitionIn/Out, text (content/style fields) or shape fields. Set overwrite:true to overwrite clips it would overlap.',
+    description:
+      'Modify a clip: move (start, trackId), trim (in, duration), speed, volume, muted, name, transform (incl. anchor point), blendMode, transitionIn/Out, text (content/style/animator) or shape fields. ' +
+      'Also: disabled (Premiere enable/disable), pan (-100 left … 100 right), audio {bass, treble} EQ in dB (±24), ' +
+      "matte ('alpha' | 'alphaInverted' | 'luma' | 'lumaInverted' | 'none' — After Effects track matte: the clip on the video track directly above becomes the matte and is hidden), " +
+      'parentId (After Effects parenting: follow another clip\'s position/rotation/scale; use add_layer kind null for a controller; "" to unparent). Set overwrite:true to overwrite clips it would overlap.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -252,6 +256,8 @@ const TOOLS = [
             volume: { type: 'number' }, muted: { type: 'boolean' }, name: { type: 'string' }, transform: transformSchema,
             blendMode: { type: 'string' }, transitionIn: transitionSchema, transitionOut: transitionSchema,
             text: textStyleSchema, shape: { type: 'object', additionalProperties: true }, overwrite: { type: 'boolean' }, allowOverlap: { type: 'boolean' },
+            disabled: { type: 'boolean' }, pan: { type: 'number' }, audio: { type: 'object', properties: { bass: { type: 'number' }, treble: { type: 'number' } } },
+            matte: { type: 'string', enum: ['none', 'alpha', 'alphaInverted', 'luma', 'lumaInverted'] }, parentId: { type: 'string' },
           },
         },
       },
@@ -298,7 +304,8 @@ const TOOLS = [
   },
   {
     name: 'set_keyframes',
-    description: 'Animate a property with keyframes (After Effects-style). Keyframe times are seconds RELATIVE TO THE CLIP START. Properties: x, y, scale, rotation, opacity, volume, reveal (text, 0-100), fx.<effectId>.<param> (effect parameters). ease (applies from that keyframe to the next): linear, easeIn, easeOut, easeInOut, backOut, hold. An empty list removes the animation.',
+    description: 'Animate a property with keyframes (After Effects-style). Keyframe times are seconds RELATIVE TO THE CLIP START. Properties: x, y, scale, rotation, opacity, anchorX, anchorY, volume, pan, reveal / textAnim (text, 0-100), timeRemap (source time in seconds — speed ramps, freeze, reverse), fx.<effectId>.<param>, mask.<maskId>.<x|y|width|height|feather|opacity|expansion|rotation>. ' +
+      'ease (applies from that keyframe to the next): linear, easeIn, easeOut, easeInOut, easeInQuad, easeOutQuad, easeInOutQuad, easeInExpo, easeOutExpo, backIn, backOut, elasticOut, bounceOut, hold, or "cubic-bezier(x1,y1,x2,y2)" (graph-editor style speed curve). An empty list removes the animation.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -376,9 +383,100 @@ const TOOLS = [
   },
   {
     name: 'add_marker',
-    description: 'Add a timeline marker at a time (seconds) with an optional label.',
-    inputSchema: { type: 'object', properties: { time: num(''), label: str('') }, required: ['time'] },
+    description: 'Add a timeline marker at a time (seconds) with an optional label, colour (green, red, purple, orange, yellow, white, blue, cyan), comment and duration.',
+    inputSchema: { type: 'object', properties: { time: num(''), label: str(''), color: str(''), comment: str(''), duration: num('') }, required: ['time'] },
     cmd: 'addMarker',
+  },
+  {
+    name: 'update_marker',
+    description: 'Change a marker (id from describe_project): time, label, color, comment, duration.',
+    inputSchema: { type: 'object', properties: { markerId: str(''), time: num(''), label: str(''), color: str(''), comment: str(''), duration: num('') }, required: ['markerId'] },
+    cmd: 'updateMarker',
+  },
+  {
+    name: 'trim_edit',
+    description:
+      'Premiere trim tools. mode ripple: move one edge of a clip (edge start|end) by delta seconds and shift every later clip on the track (allTracks:true = all tracks) so no gap appears. ' +
+      'roll: move the cut between this clip and the next adjacent clip by delta (sequence length unchanged). slip: change the source in-point by delta source seconds without moving the clip. ' +
+      'slide: move the clip by delta between its neighbours, trimming them so the sequence length is unchanged.',
+    inputSchema: {
+      type: 'object',
+      properties: { mode: { type: 'string', enum: ['ripple', 'roll', 'slip', 'slide'] }, clipId: str(''), edge: { type: 'string', enum: ['start', 'end'] }, delta: num('seconds (+ later / longer)'), allTracks: { type: 'boolean' } },
+      required: ['mode', 'clipId', 'delta'],
+    },
+    custom: (a) => call({ ripple: 'rippleTrim', roll: 'rollEdit', slip: 'slipClip', slide: 'slideClip' }[a.mode], a),
+  },
+  {
+    name: 'set_in_out',
+    description: 'Set the sequence in/out points (seconds; null clears). Exports use this range by default. Then lift_extract can remove that range.',
+    inputSchema: { type: 'object', properties: { in: { type: ['number', 'null'] }, out: { type: ['number', 'null'] } } },
+    cmd: 'setInOut',
+  },
+  {
+    name: 'lift_extract',
+    description: 'Remove a time range (start/end, or the in/out points) from the timeline. lift leaves a gap; extract closes the gap (ripple). Optional trackIds limits the tracks.',
+    inputSchema: { type: 'object', properties: { mode: { type: 'string', enum: ['lift', 'extract'] }, start: num(''), end: num(''), trackIds: { type: 'array', items: { type: 'string' } } }, required: ['mode'] },
+    custom: (a) => call(a.mode === 'lift' ? 'liftRange' : 'extractRange', a),
+  },
+  {
+    name: 'time_remap',
+    description:
+      'Time remapping for video/Lottie clips. action freeze: hold the frame at timeline time `time`. With duration: inserts a hold segment of that length and pushes the rest of the track later (Premiere Insert Frame Hold Segment); without: the rest of the clip freezes (Add Frame Hold). reverse: play the clip backwards (call again to undo). clear: back to normal playback. ' +
+      'For speed ramps use set_keyframes with property timeRemap (value = source seconds). Remapped clips are silent.',
+    inputSchema: { type: 'object', properties: { clipId: str(''), action: { type: 'string', enum: ['freeze', 'reverse', 'clear'] }, time: num('timeline seconds (freeze)'), duration: num('hold length (freeze)') }, required: ['clipId', 'action'] },
+    custom: (a) => call({ freeze: 'freezeFrame', reverse: 'reverseClip', clear: 'clearTimeRemap' }[a.action], a),
+  },
+  {
+    name: 'set_expression',
+    description:
+      'After Effects-style expression on a property (same property names as set_keyframes). Variables: time (clip-local s), value (keyframed/static value), duration, PI. ' +
+      'Functions: wiggle(freq, amp[, octaves, ampMult]), loopOut("cycle"|"pingpong"|"offset"|"continue"), loopIn(), linear(t,t1,t2,v1,v2), ease(...), easeIn, easeOut, valueAtTime(t), random(a,b), noise(x), clamp, sin, cos, abs, min, max, round, floor, sqrt, pow. ' +
+      'Examples: "wiggle(2, 25)", "value + time*45", "100 + sin(time*2*PI)*10", "loopOut(\'pingpong\')". Empty expression removes it.',
+    inputSchema: { type: 'object', properties: { clipId: str(''), property: str(''), expression: str('') }, required: ['clipId', 'property'] },
+    cmd: 'setExpression',
+  },
+  {
+    name: 'manage_mask',
+    description:
+      'After Effects masks on a clip. action add: shape rect|ellipse|path, x/y (offset from layer centre, layer px), width, height, rotation, feather (px), opacity (0-100), expansion (px), invert, mode add|subtract|intersect, points [[x,y],...] for path. ' +
+      'action update: maskId + fields. action remove: maskId. Animate with set_keyframes property mask.<maskId>.<x|y|width|height|feather|opacity|expansion|rotation>.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['add', 'update', 'remove'] }, clipId: str(''), maskId: str(''),
+        shape: { type: 'string', enum: ['rect', 'ellipse', 'path'] }, x: num(''), y: num(''), width: num(''), height: num(''), rotation: num(''),
+        feather: num(''), opacity: num(''), expansion: num(''), invert: { type: 'boolean' }, mode: { type: 'string', enum: ['add', 'subtract', 'intersect'] },
+        points: { type: 'array', items: { type: 'array', items: { type: 'number' } } },
+      },
+      required: ['action', 'clipId'],
+    },
+    custom: (a) => call({ add: 'addMask', update: 'updateMask', remove: 'removeMask' }[a.action], a),
+  },
+  {
+    name: 'add_layer',
+    description:
+      'Add a special layer on a video track. null: invisible controller for parenting (After Effects null object). adjustment: its effects/masks/opacity apply to everything below it (adjustment layer). ' +
+      'Defaults to covering the whole sequence from start.',
+    inputSchema: { type: 'object', properties: { kind: { type: 'string', enum: ['null', 'adjustment'] }, start: num(''), duration: num(''), trackId: str(''), transform: transformSchema }, required: ['kind'] },
+    custom: (a) => call(a.kind === 'null' ? 'addNull' : 'addAdjustmentLayer', a),
+  },
+  {
+    name: 'paste_attributes',
+    description: 'Premiere "Paste Attributes": copy attributes from one clip to others. what: any of effects, transform, keyframes, masks, expressions, audio, blend, transitions.',
+    inputSchema: { type: 'object', properties: { fromClipId: str(''), toClipIds: { type: 'array', items: { type: 'string' } }, what: { type: 'array', items: { type: 'string' } } }, required: ['fromClipId', 'toClipIds'] },
+    cmd: 'copyAttributes',
+  },
+  {
+    name: 'subtitles_file',
+    description: 'Captions: action import reads an .srt/.vtt file into text clips on a new subtitle track (optional style, transform, offset seconds). action export writes the text clips of a track (default: the track with most text clips) to .srt or .vtt.',
+    inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['import', 'export'] }, path: str('Absolute path'), trackId: str(''), offset: num(''), style: textStyleSchema, transform: transformSchema }, required: ['action', 'path'] },
+    custom: (a) => call(a.action === 'import' ? 'importSubtitles' : 'exportSubtitles', a),
+  },
+  {
+    name: 'normalize_audio',
+    description: 'Set clip volume so each clip\'s audio peaks at targetDb (default -1 dBFS), like Premiere "Normalize Max Peak".',
+    inputSchema: { type: 'object', properties: { clipIds: { type: 'array', items: { type: 'string' } }, targetDb: num('') }, required: ['clipIds'] },
+    cmd: 'normalizeAudio',
   },
   {
     name: 'render_frame',
@@ -421,7 +519,7 @@ const TOOLS = [
   },
   {
     name: 'export_video',
-    description: 'Render the timeline to a video file (mp4 H.264/AAC by default; .webm and .mov also supported). Waits up to ~50 s; for long renders it returns while still running — then poll export_status.',
+    description: 'Render the timeline to a file. Format from format or the path extension: mp4 (H.264/AAC, default), webm, mov, gif (animated), mp3 / wav / m4a (audio only), png / jpg (single still frame at `time`). Range: start/end, else the sequence in/out points, else everything. Waits up to ~50 s; for long renders it returns while still running — then poll export_status.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -430,6 +528,10 @@ const TOOLS = [
         preset: { type: 'string', enum: ['veryfast', 'medium', 'slow'] },
         start: num('Range start (s)'),
         end: num('Range end (s)'),
+        format: { type: 'string', enum: ['mp4', 'webm', 'mov', 'gif', 'mp3', 'wav', 'm4a', 'png', 'jpg'] },
+        time: num('Frame time for png/jpg'),
+        gifFps: num('GIF frame rate (default 15)'),
+        gifWidth: num('GIF width (default 720)'),
       },
     },
     custom: async (a) => {

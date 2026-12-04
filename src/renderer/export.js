@@ -1,5 +1,5 @@
 // Frame-accurate export: decode video clips sequentially via FFmpeg, composite each frame, pipe RGBA to the encoder.
-import { visualClipsAt, mediaOf, sourceTime, drawFrame, waitImage } from './compositor.js';
+import { visualClipsAt, mediaOf, sourceTime, drawFrame, waitImage, seekVideo, isRemapped } from './compositor.js';
 import { preloadLuts, ofxExact } from './plugins.js';
 
 const cf = window.cf;
@@ -20,6 +20,14 @@ function decodeSize(project, clip, media) {
 export async function runExport(project, opts, pool, { onProgress, isCancelled }) {
   const { width: W, height: H, fps } = project.settings;
   const frames = Math.max(1, Math.round((opts.end - opts.start) * fps));
+  const fmt = (opts.format || String(opts.path).split('.').pop() || 'mp4').toLowerCase();
+  if (['mp3', 'wav', 'm4a'].includes(fmt)) {
+    // audio only: FFmpeg mixes the sources directly, no frames needed
+    await cf.exportBegin(opts);
+    await cf.exportEnd(false);
+    if (onProgress) onProgress({ frame: frames, frames, progress: 1, fps: 0, eta: 0 });
+    return;
+  }
   await preloadLuts(project);
   await cf.exportBegin(opts);
   const canvas = document.createElement('canvas');
@@ -53,6 +61,12 @@ export async function runExport(project, opts, pool, { onProgress, isCancelled }
           await l.ready;
           const c = l.at(sourceTime(clip, t));
           if (c) sources.set(clip.id, c);
+        } else if (media.type === 'video' && isRemapped(clip)) {
+          // time-remapped (freeze / reverse / ramps): random access by seeking
+          const v = pool.video('x:' + clip.id, media);
+          v.muted = true;
+          await seekVideo(v, Math.min(sourceTime(clip, t), (media.duration || 1) - 0.01));
+          sources.set(clip.id, v);
         } else if (media.type === 'video') {
           let d = decs.get(clip.id);
           if (!d) {
